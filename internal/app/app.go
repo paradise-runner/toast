@@ -128,6 +128,11 @@ type Model struct {
 	// which debounces saves to the configured inactivity window.
 	autoSaveGen int
 
+	// gitStatusGen is bumped for every on-disk change the watcher reports. A
+	// firing GitStatusTickMsg only runs git status when its generation is
+	// current, so a burst of file events produces one run.
+	gitStatusGen int
+
 	// Mapping of path -> bufferID for open files.
 	openBuffers map[string]int
 
@@ -184,6 +189,10 @@ type Model struct {
 	// Services (initialized lazily via SetLSPSend)
 	lspMgr  *lsp.Manager
 	watcher *watcher.Watcher
+
+	// treeWatched is the set of directories the sidebar holds a watch on: the
+	// tree's loaded directories as of the last syncTreeWatches.
+	treeWatched map[string]bool
 
 	// send is bubbletea's Program.Send, used to recreate the LSP manager and
 	// file watcher when the workspace root changes (see restartServices).
@@ -262,10 +271,38 @@ func (m *Model) restartServices() {
 	if m.watcher != nil {
 		m.watcher.Close()
 	}
+	m.watcher = nil
+	m.treeWatched = nil
 	w, err := watcher.New(m.send)
 	if err == nil {
 		m.watcher = w
 	}
+	m.syncTreeWatches()
+}
+
+// syncTreeWatches watches every directory the sidebar has loaded and drops the
+// watches on directories it no longer holds.
+func (m *Model) syncTreeWatches() {
+	if m.watcher == nil {
+		return
+	}
+	next := make(map[string]bool)
+	for _, dir := range m.fileTree.LoadedDirs() {
+		next[dir] = true
+	}
+	for dir := range m.treeWatched {
+		if !next[dir] {
+			_ = m.watcher.Unwatch(dir)
+		}
+	}
+	for dir := range next {
+		if !m.treeWatched[dir] {
+			// A failed watch stays in the set so it is not retried on every
+			// message; Unwatch of a path never added is a no-op.
+			_ = m.watcher.Watch(dir)
+		}
+	}
+	m.treeWatched = next
 }
 
 // ShutdownLSP shuts down all LSP servers and closes the file watcher.
@@ -764,7 +801,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			break
 		}
 		// Refresh git status on external file changes
-		cmds = append(cmds, m.runGitStatus())
+		cmds = append(cmds, m.scheduleGitStatus())
 		// If the changed file is currently open and unmodified, silently reload it.
 		if msg.Path == m.editor.Path() && !m.editor.IsModified() {
 			cmd := m.editor.ReloadFile(m.editor.BufferID(), msg.Path)
@@ -772,6 +809,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				cmds = append(cmds, cmd)
 			}
 		}
+
+	case messages.DirsChangedOnDiskMsg:
+		m.fileTree.RefreshDirs(msg.Dirs)
+		cmds = append(cmds, m.scheduleGitStatus())
+
+	case messages.GitStatusTickMsg:
+		// Ignore stale debounce ticks — a newer change superseded this one.
+		if msg.Generation != m.gitStatusGen {
+			break
+		}
+		cmds = append(cmds, m.runGitStatus())
 
 	case messages.MarkdownPreviewToggleMsg:
 		if isMarkdownPath(m.editor.Path()) {
@@ -942,6 +990,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	// Update cursor position in status bar after any message
 	m.statusBar.SetCursor(m.editor.CursorLine(), m.editor.CursorCol())
+
+	m.syncTreeWatches()
 
 	if sessionRelevant(msg) {
 		if cmd := m.scheduleSessionSave(); cmd != nil {
@@ -2562,6 +2612,20 @@ func linuxRevealCmd(path string) *exec.Cmd {
 }
 
 // runGitStatus runs git status asynchronously and returns a GitStatusUpdatedMsg.
+// gitStatusDebounce is how long the watcher must stay quiet before an on-disk
+// change re-runs git status.
+const gitStatusDebounce = 200 * time.Millisecond
+
+// scheduleGitStatus starts (or restarts) the debounce timer for a git status
+// run triggered by an on-disk change.
+func (m *Model) scheduleGitStatus() tea.Cmd {
+	m.gitStatusGen++
+	gen := m.gitStatusGen
+	return tea.Tick(gitStatusDebounce, func(time.Time) tea.Msg {
+		return messages.GitStatusTickMsg{Generation: gen}
+	})
+}
+
 func (m *Model) runGitStatus() tea.Cmd {
 	rootDir := m.rootDir
 	return func() tea.Msg {
