@@ -61,6 +61,13 @@ type AutoSaveTickMsg struct {
 	Generation int
 }
 
+// GitStatusTickMsg - the debounced git-status timer for on-disk changes
+// fired. Generation identifies which change the timer was started for; stale
+// ticks (a newer change arrived since) are ignored by the app.
+type GitStatusTickMsg struct {
+	Generation int
+}
+
 // SessionTickMsg - the debounced session-save timer fired. Generation
 // identifies which change the timer was started for; stale ticks (a newer
 // change arrived since) are ignored by the app.
@@ -256,6 +263,10 @@ type SidebarResizeMsg struct{ Width int }
 
 // FileChangedOnDiskMsg - fsnotify external change
 type FileChangedOnDiskMsg struct{ Path string }
+
+// DirsChangedOnDiskMsg - entries were created, removed or renamed in these
+// watched directories (debounced batch).
+type DirsChangedOnDiskMsg struct{ Dirs []string }
 
 // LSPServerStatusMsg - language server status
 type LSPServerStatusMsg struct {

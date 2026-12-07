@@ -1272,6 +1272,117 @@ func (m *Model) reloadDir(dirPath string) {
 	m.rebuildFlat()
 }
 
+// LoadedDirs lists every directory whose children have been read or that is
+// expanded, root included (an empty directory reads back as not loaded). These
+// are the listings that go stale when the disk changes, so the app watches
+// exactly this set.
+func (m Model) LoadedDirs() []string {
+	if m.root == nil {
+		return nil
+	}
+	var dirs []string
+	var walk func(n *TreeNode)
+	walk = func(n *TreeNode) {
+		if !n.IsDir || (!n.Loaded() && !n.Expanded) {
+			return
+		}
+		dirs = append(dirs, n.Path)
+		for _, c := range n.Children {
+			walk(c)
+		}
+	}
+	walk(m.root)
+	return dirs
+}
+
+// RefreshDirs re-reads the listings of the given directories after an
+// on-disk change. Directories that are neither loaded nor expanded are skipped. Expansion state
+// is unchanged, and the selection stays on the same path when it still exists.
+// Collapsed directories are refreshed too, so re-expanding one shows the
+// current listing.
+func (m *Model) RefreshDirs(dirs []string) {
+	if m.root == nil || len(dirs) == 0 {
+		return
+	}
+	var selected string
+	if m.cursor >= 0 && m.cursor < len(m.flat) {
+		selected = m.flat[m.cursor].Path
+	}
+	want := make(map[string]bool, len(dirs))
+	for _, d := range dirs {
+		want[d] = true
+	}
+	changed := false
+	var walk func(n *TreeNode)
+	walk = func(n *TreeNode) {
+		if !n.IsDir || (!n.Loaded() && !n.Expanded) {
+			return
+		}
+		if want[n.Path] {
+			if err := n.LoadChildren(m.cfg.IgnoredPatterns); err == nil {
+				changed = true
+			}
+		}
+		for _, c := range n.Children {
+			walk(c)
+		}
+	}
+	walk(m.root)
+	if !changed {
+		return
+	}
+	if m.gitStatuses != nil {
+		m.applyGitStatus(m.gitStatuses)
+	}
+	m.rebuildFlat()
+
+	if selected != "" {
+		for i, node := range m.flat {
+			if node.Path == selected {
+				m.cursor = i
+				break
+			}
+		}
+	}
+	if m.cursor >= len(m.flat) {
+		m.cursor = len(m.flat) - 1
+	}
+	if m.cursor < 0 {
+		m.cursor = 0
+	}
+	m.clampOffset()
+
+	if m.inlineInput != nil {
+		idx := -1
+		for i, node := range m.flat {
+			if node.Path == m.inlineInput.targetDir {
+				idx = i
+				break
+			}
+		}
+		if idx == -1 {
+			m.inlineInput = nil
+			m.inlineInsertIdx = 0
+		} else {
+			m.inlineInsertIdx = idx + 1
+		}
+	}
+	if m.drag.from != nil {
+		found := false
+		for _, node := range m.flat {
+			if node == m.drag.from {
+				found = true
+				break
+			}
+		}
+		if found {
+			m.refreshDragFromIdx()
+		} else {
+			m.clearDrag()
+		}
+	}
+}
+
 // rebuildFlat walks the expanded tree into a flat slice.
 func (m *Model) rebuildFlat() {
 	m.flat = m.flat[:0]

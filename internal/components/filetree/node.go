@@ -19,14 +19,25 @@ type TreeNode struct {
 
 func (n *TreeNode) Loaded() bool { return n.Children != nil }
 
+// LoadChildren reads the directory listing into Children. Entries that were
+// already present keep their node (and so their expansion and loaded subtree);
+// a name that changed between file and directory gets a fresh node.
 func (n *TreeNode) LoadChildren(ignoredPatterns []string) error {
 	entries, err := os.ReadDir(n.Path)
 	if err != nil {
 		return err
 	}
+	existing := make(map[string]*TreeNode, len(n.Children))
+	for _, c := range n.Children {
+		existing[c.Name] = c
+	}
 	var children []*TreeNode
 	for _, e := range entries {
 		if isIgnored(e.Name(), ignoredPatterns) {
+			continue
+		}
+		if c, ok := existing[e.Name()]; ok && c.IsDir == e.IsDir() {
+			children = append(children, c)
 			continue
 		}
 		children = append(children, &TreeNode{
