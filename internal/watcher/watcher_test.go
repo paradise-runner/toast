@@ -86,3 +86,44 @@ func TestWatcher_UnwatchIsReferenceCounted(t *testing.T) {
 		t.Fatalf("event after the last reference was dropped: %+v", got)
 	}
 }
+
+// A watched directory that is deleted and recreated is reported in Removed,
+// and watching it again after dropping the reference covers the new directory.
+func TestWatcher_RecreatedDirIsWatchedAgain(t *testing.T) {
+	dir := t.TempDir()
+	pkg := filepath.Join(dir, "pkg")
+	if err := os.Mkdir(pkg, 0755); err != nil {
+		t.Fatal(err)
+	}
+	w, ch := newTestWatcher(t)
+	for _, p := range []string{dir, pkg} {
+		if err := w.Watch(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := os.Remove(pkg); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(pkg, 0755); err != nil {
+		t.Fatal(err)
+	}
+	got := waitDirs(ch, 2*time.Second)
+	if got == nil || !slices.Contains(got.Removed, pkg) {
+		t.Fatalf("DirsChangedOnDiskMsg = %+v, want %s in Removed", got, pkg)
+	}
+
+	if err := w.Unwatch(pkg); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Watch(pkg); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkg, "a"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	got = waitDirs(ch, 2*time.Second)
+	if got == nil || !slices.Equal(got.Dirs, []string{pkg}) {
+		t.Fatalf("DirsChangedOnDiskMsg = %+v, want [%s] from the recreated directory", got, pkg)
+	}
+}

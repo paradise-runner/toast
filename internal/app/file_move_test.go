@@ -9,6 +9,7 @@ import (
 
 	"github.com/paradise-runner/toast/internal/components/editor"
 	"github.com/paradise-runner/toast/internal/messages"
+	"github.com/paradise-runner/toast/internal/watcher"
 )
 
 func writeFile(t *testing.T, path string) {
@@ -157,5 +158,51 @@ func TestApp_SidebarDragReleasedOnStatusBarCancels(t *testing.T) {
 	}
 	if m.movingPath != "" {
 		t.Errorf("movingPath = %q, want empty after cancel", m.movingPath)
+	}
+}
+
+// Moving one of two open files out of a directory, then closing the other,
+// must release every watch reference on that directory.
+func TestApp_FileMovedMsg_ReleasesOldDirWatch(t *testing.T) {
+	dir := t.TempDir()
+	dirA := filepath.Join(dir, "A")
+	dirB := filepath.Join(dir, "B")
+	for _, d := range []string{dirA, dirB} {
+		if err := os.Mkdir(d, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	aPath := filepath.Join(dirA, "a.go")
+	bPath := filepath.Join(dirA, "b.go")
+	writeFile(t, aPath)
+	writeFile(t, bPath)
+
+	m := newTestApp(t, dir)
+	w, err := watcher.New(func(tea.Msg) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(w.Close)
+	m.watcher = w
+	for _, p := range []string{aPath, bPath} {
+		_, cmd := m.Update(messages.FileSelectedMsg{Path: p})
+		runAppCmd(t, m, cmd, 0)
+	}
+
+	movedPath := filepath.Join(dirB, "a.go")
+	if err := os.Rename(aPath, movedPath); err != nil {
+		t.Fatal(err)
+	}
+	m.Update(messages.FileMovedMsg{OldPath: aPath, NewPath: movedPath, IsDir: false})
+	m.forceCloseTab(bPath)
+
+	if m.treeWatched[dirA] {
+		t.Fatal("test setup: sidebar holds a watch on A")
+	}
+	if w.Watched(dirA) {
+		t.Fatal("A still watched after its last open file was moved out and the other closed")
+	}
+	if !w.Watched(dirB) {
+		t.Fatal("B not watched after an open file moved into it")
 	}
 }

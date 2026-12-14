@@ -811,7 +811,16 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case messages.DirsChangedOnDiskMsg:
+		m.fileTree.ForgetChildren(msg.Removed)
 		m.fileTree.RefreshDirs(msg.Dirs)
+		// Drop the sidebar watch on removed directories so syncTreeWatches
+		// watches a recreated one again.
+		for _, p := range msg.Removed {
+			if m.treeWatched[p] {
+				_ = m.watcher.Unwatch(p)
+				delete(m.treeWatched, p)
+			}
+		}
 		cmds = append(cmds, m.scheduleGitStatus())
 
 	case messages.GitStatusTickMsg:
@@ -1507,9 +1516,7 @@ func (m *Model) rebindMovedPath(msg messages.FileMovedMsg) {
 
 		// Follow the moved file with the filesystem watcher.
 		if m.watcher != nil {
-			if !m.dirHasOpenBuffer(filepath.Dir(mv.oldPath)) {
-				_ = m.watcher.Unwatch(filepath.Dir(mv.oldPath))
-			}
+			_ = m.watcher.Unwatch(filepath.Dir(mv.oldPath))
 			_ = m.watcher.Watch(filepath.Dir(mv.newPath))
 		}
 	}
@@ -1532,16 +1539,6 @@ func (m *Model) isOwnMovePath(path string) bool {
 		return false
 	}
 	return path == m.movingPath || strings.HasPrefix(path, m.movingPath+string(filepath.Separator))
-}
-
-// dirHasOpenBuffer reports whether any open buffer lives directly in dir.
-func (m *Model) dirHasOpenBuffer(dir string) bool {
-	for path := range m.openBuffers {
-		if filepath.Dir(path) == dir {
-			return true
-		}
-	}
-	return false
 }
 
 // handleMouseClick routes mouse click events to the appropriate component based on position.

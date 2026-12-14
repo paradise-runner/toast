@@ -142,3 +142,31 @@ func TestReloadDir_KeepsExpandedSubdirs(t *testing.T) {
 		t.Fatalf("flat = %v, want %v", got, want)
 	}
 }
+
+// A directory deleted and recreated in one batch must not keep the old
+// directory's children.
+func TestRefreshDirs_RecreatedExpandedDirShowsNewListing(t *testing.T) {
+	dir := t.TempDir()
+	pkg := filepath.Join(dir, "pkg")
+	if err := os.MkdirAll(pkg, 0755); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, filepath.Join(pkg, "old.go"))
+	m := newTestModel(t, dir)
+	m.expandPath(pkg)
+
+	if err := os.RemoveAll(pkg); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(pkg, 0755); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, filepath.Join(pkg, "new.go"))
+	m.ForgetChildren([]string{pkg, filepath.Join(pkg, "old.go")})
+	m.RefreshDirs([]string{dir})
+
+	want := []string{"pkg", "new.go"}
+	if got := flatNames(m); !slices.Equal(got, want) {
+		t.Fatalf("flat = %v, want %v", got, want)
+	}
+}

@@ -1295,8 +1295,33 @@ func (m Model) LoadedDirs() []string {
 	return dirs
 }
 
+// ForgetChildren clears the loaded listings of the given directories, which
+// were removed and may have been recreated. RefreshDirs then reloads an
+// expanded one from disk instead of keeping the removed directory's children.
+func (m *Model) ForgetChildren(paths []string) {
+	if m.root == nil || len(paths) == 0 {
+		return
+	}
+	gone := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		gone[p] = true
+	}
+	var walk func(n *TreeNode)
+	walk = func(n *TreeNode) {
+		for _, c := range n.Children {
+			if c.IsDir && gone[c.Path] {
+				c.Children = nil
+				continue
+			}
+			walk(c)
+		}
+	}
+	walk(m.root)
+}
+
 // RefreshDirs re-reads the listings of the given directories after an
-// on-disk change. Directories that are neither loaded nor expanded are skipped. Expansion state
+// on-disk change, and loads expanded directories whose listing was cleared by
+// ForgetChildren. Directories that are neither loaded nor expanded are skipped. Expansion state
 // is unchanged, and the selection stays on the same path when it still exists.
 // Collapsed directories are refreshed too, so re-expanding one shows the
 // current listing.
@@ -1318,7 +1343,7 @@ func (m *Model) RefreshDirs(dirs []string) {
 		if !n.IsDir || (!n.Loaded() && !n.Expanded) {
 			return
 		}
-		if want[n.Path] {
+		if want[n.Path] || !n.Loaded() {
 			if err := n.LoadChildren(m.cfg.IgnoredPatterns); err == nil {
 				changed = true
 			}

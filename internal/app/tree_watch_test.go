@@ -3,7 +3,9 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -72,5 +74,74 @@ func TestSyncTreeWatches_TracksLoadedDirs(t *testing.T) {
 	m.syncTreeWatches()
 	if m.treeWatched[pkg] {
 		t.Fatalf("treeWatched = %v, want pkg dropped after removal", m.treeWatched)
+	}
+}
+
+// waitDirsMsg returns the next DirsChangedOnDiskMsg from ch, or fails.
+func waitDirsMsg(t *testing.T, ch chan tea.Msg) messages.DirsChangedOnDiskMsg {
+	t.Helper()
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case msg := <-ch:
+			if d, ok := msg.(messages.DirsChangedOnDiskMsg); ok {
+				return d
+			}
+		case <-deadline:
+			t.Fatal("no DirsChangedOnDiskMsg")
+		}
+	}
+}
+
+// Deleting and recreating an expanded directory must show the new listing
+// and keep the sidebar watching the recreated directory.
+func TestDirsChangedOnDisk_RecreatedExpandedDirIsReloadedAndWatched(t *testing.T) {
+	dir := t.TempDir()
+	pkg := filepath.Join(dir, "pkg")
+	if err := os.MkdirAll(pkg, 0755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(pkg, "old.go"))
+	m := newTestApp(t, dir)
+	ch := make(chan tea.Msg, 64)
+	w, err := watcher.New(func(msg tea.Msg) { ch <- msg })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(w.Close)
+	m.watcher = w
+	m.fileTree.RestoreState([]string{"pkg"}, "", 0)
+	m.syncTreeWatches()
+
+	if err := os.RemoveAll(pkg); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(pkg, 0755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(pkg, "new.go"))
+	m.Update(waitDirsMsg(t, ch))
+
+	m.fileTree.RestoreState([]string{"pkg"}, "pkg/new.go", 0)
+	if got := m.fileTree.SelectedPath(); got != "pkg/new.go" {
+		t.Fatalf("pkg/new.go not in the tree after refresh (selected %q)", got)
+	}
+	m.fileTree.RestoreState([]string{"pkg"}, "pkg/old.go", 0)
+	if got := m.fileTree.SelectedPath(); got == "pkg/old.go" {
+		t.Fatal("pkg/old.go still in the tree after its directory was recreated")
+	}
+
+	// Drain events from the recreate, then check the new directory is watched.
+	for {
+		select {
+		case <-ch:
+			continue
+		case <-time.After(300 * time.Millisecond):
+		}
+		break
+	}
+	writeFile(t, filepath.Join(pkg, "later.go"))
+	if got := waitDirsMsg(t, ch); !slices.Contains(got.Dirs, pkg) {
+		t.Fatalf("DirsChangedOnDiskMsg = %+v, want %s: recreated directory is not watched", got, pkg)
 	}
 }

@@ -265,8 +265,12 @@ type SidebarResizeMsg struct{ Width int }
 type FileChangedOnDiskMsg struct{ Path string }
 
 // DirsChangedOnDiskMsg - entries were created, removed or renamed in these
-// watched directories (debounced batch).
-type DirsChangedOnDiskMsg struct{ Dirs []string }
+// watched directories (debounced batch). Removed lists the paths removed or
+// renamed away in the batch; some may exist again by the time it arrives.
+type DirsChangedOnDiskMsg struct {
+	Dirs    []string
+	Removed []string
+}
 
 // LSPServerStatusMsg - language server status
 type LSPServerStatusMsg struct {

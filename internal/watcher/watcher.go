@@ -26,6 +26,9 @@ type Watcher struct {
 
 	mu     sync.Mutex
 	counts map[string]int
+	// stale holds watched paths that were removed or renamed away. The OS
+	// dropped their watch, so the next Watch re-adds it.
+	stale map[string]bool
 }
 
 func New(send func(tea.Msg)) (*Watcher, error) {
@@ -33,7 +36,7 @@ func New(send func(tea.Msg)) (*Watcher, error) {
 	if err != nil {
 		return nil, err
 	}
-	watcher := &Watcher{w: w, send: send, counts: make(map[string]int)}
+	watcher := &Watcher{w: w, send: send, counts: make(map[string]int), stale: make(map[string]bool)}
 	go watcher.loop()
 	return watcher, nil
 }
@@ -42,10 +45,11 @@ func New(send func(tea.Msg)) (*Watcher, error) {
 func (wt *Watcher) Watch(path string) error {
 	wt.mu.Lock()
 	defer wt.mu.Unlock()
-	if wt.counts[path] == 0 {
+	if wt.counts[path] == 0 || wt.stale[path] {
 		if err := wt.w.Add(path); err != nil {
 			return err
 		}
+		delete(wt.stale, path)
 	}
 	wt.counts[path]++
 	return nil
@@ -64,13 +68,25 @@ func (wt *Watcher) Unwatch(path string) error {
 		return nil
 	}
 	delete(wt.counts, path)
+	if wt.stale[path] {
+		delete(wt.stale, path)
+		return nil
+	}
 	return wt.w.Remove(path)
+}
+
+// Watched reports whether path holds at least one reference.
+func (wt *Watcher) Watched(path string) bool {
+	wt.mu.Lock()
+	defer wt.mu.Unlock()
+	return wt.counts[path] > 0
 }
 
 func (wt *Watcher) Close() { wt.w.Close() }
 
 func (wt *Watcher) loop() {
 	pending := make(map[string]struct{})
+	removed := make(map[string]struct{})
 	var timer *time.Timer
 	var timerC <-chan time.Time
 	for {
@@ -84,6 +100,10 @@ func (wt *Watcher) loop() {
 			}
 			if event.Has(fsnotify.Create) || event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename) {
 				pending[filepath.Dir(event.Name)] = struct{}{}
+				if event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename) {
+					removed[event.Name] = struct{}{}
+					wt.markStale(event.Name)
+				}
 				if timer == nil {
 					timer = time.NewTimer(dirDebounce)
 					timerC = timer.C
@@ -95,14 +115,30 @@ func (wt *Watcher) loop() {
 				dirs = append(dirs, d)
 			}
 			sort.Strings(dirs)
+			var gone []string
+			for p := range removed {
+				gone = append(gone, p)
+			}
+			sort.Strings(gone)
 			clear(pending)
+			clear(removed)
 			timer, timerC = nil, nil
-			wt.send(messages.DirsChangedOnDiskMsg{Dirs: dirs})
+			wt.send(messages.DirsChangedOnDiskMsg{Dirs: dirs, Removed: gone})
 		case err, ok := <-wt.w.Errors:
 			if !ok {
 				return
 			}
 			log.Printf("watcher error: %v", err)
 		}
+	}
+}
+
+// markStale records that a watched path was removed or renamed away; fsnotify
+// drops its watch when that happens.
+func (wt *Watcher) markStale(path string) {
+	wt.mu.Lock()
+	defer wt.mu.Unlock()
+	if wt.counts[path] > 0 {
+		wt.stale[path] = true
 	}
 }
