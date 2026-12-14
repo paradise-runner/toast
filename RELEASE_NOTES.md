@@ -1,5 +1,12 @@
 # Release Notes
 
+## [0.16.0](https://github.com/paradise-runner/toast/compare/v0.15.2...v0.16.0) (2026-12-14)
+
+
+### Features
+
+* refresh the sidebar when files change on disk ([#119](https://github.com/paradise-runner/toast/issues/119)) ([32eeaa5](https://github.com/paradise-runner/toast/commit/32eeaa515aadb4fbbd43ad56421dc896b99ec9a3))
+
 ## [0.15.2](https://github.com/paradise-runner/toast/compare/v0.15.1...v0.15.2) (2026-11-24)
 
 
