@@ -150,6 +150,7 @@ toolchain.
 - The bundle build fetches upstream code and is intentionally not wired into
   `go build ./...` (the payload directory only holds a placeholder in the
   repository).
-- Code signing and notarization are not handled here. The release workflow
-  ships `Toast.app` zips unsigned; macOS Gatekeeper requires the
-  right-click → Open workaround on first launch.
+- Code signing and notarization are not handled here. `Toast.app` is built
+  locally with `scripts/build-libghostty-bundle.sh` (the release workflow no
+  longer builds it); macOS Gatekeeper requires the right-click → Open
+  workaround on first launch.

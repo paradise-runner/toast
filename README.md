@@ -77,38 +77,6 @@ install -m755 toast-darwin-arm64 /usr/local/bin/toast
 macOS builds are Apple Silicon only; Intel Macs are no longer supported — the
 last Intel release is [v0.14.0](https://github.com/paradise-runner/toast/releases/tag/v0.14.0).
 
-**Standalone macOS app**
-
-> ⚠️ **Experimental:** this bundles toast inside a libghostty terminal window
-> and has more bugs than the terminal version. The TUI — Homebrew or the
-> release binary above — is the primary, best-tested way to run toast.
-
-Prefer a native app over the terminal? Each release also ships **Toast.app** —
-a complete desktop app with its own terminal window (libghostty), native menu
-bar, and dock icon. No terminal, Homebrew, or Go required.
-
-1. Grab the zip for your Mac from the [releases page](https://github.com/paradise-runner/toast/releases/latest):
-   `toast-app-darwin-arm64.zip` (Apple Silicon only — no Intel build).
-2. Unzip it and drag **Toast.app** into your `Applications` folder.
-
-```bash
-curl -LO https://github.com/paradise-runner/toast/releases/latest/download/toast-app-darwin-arm64.zip
-unzip toast-app-darwin-arm64.zip
-mv Toast.app /Applications/
-```
-
-> **First launch:** the app is not code-signed or notarized yet, so macOS
-> Gatekeeper will block a plain double-click. Right-click **Toast.app** in
-> Finder and choose **Open**, then **Open** again — it launches fine from then
-> on. Or clear the quarantine flag once:
-> `xattr -dr com.apple.quarantine /Applications/Toast.app`
-
-
-```bash
-open -a Toast ~/src/foo.go
-open -a Toast ~/src/myproject
-```
-
 **Go install**
 
 Requires Go 1.25.2+.

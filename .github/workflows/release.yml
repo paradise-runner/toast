@@ -107,41 +107,9 @@ jobs:
           name: ${{ matrix.asset }}
           path: ${{ matrix.asset }}.zip
 
-  # Standalone macOS app: toast bundled with a libghostty terminal window,
-  # wrapped in dist/Toast.app and shipped as a zip. Arm64 only: GitHub no
-  # longer offers Intel macOS runners.
-  # See scripts/build-libghostty-bundle.sh and docs/experimental/libghostty-bundle.md.
-  build-app:
-    name: Build toast-app-darwin-arm64
-    runs-on: macos-latest
-
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.tag_name }}
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-
-      - name: Build standalone app bundle
-        env:
-          TOAST_VERSION: ${{ inputs.tag_name }}
-        run: scripts/build-libghostty-bundle.sh
-
-      - name: Archive (zip)
-        run: |
-          cd dist
-          zip -r ../toast-app-darwin-arm64.zip Toast.app
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: toast-app-darwin-arm64
-          path: toast-app-darwin-arm64.zip
-
   release:
     name: Attach release artifacts
-    needs: [build, build-app]
+    needs: [build]
     runs-on: ubuntu-latest
     outputs:
       darwin_arm64_sha: ${{ steps.sha.outputs.darwin_arm64 }}
