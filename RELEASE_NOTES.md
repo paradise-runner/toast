@@ -1,5 +1,12 @@
 # Release Notes
 
+## [0.16.1](https://github.com/paradise-runner/toast/compare/v0.16.0...v0.16.1) (2026-12-15)
+
+
+### Fixes
+
+* **ci:** stop shipping the experimental macOS app bundle ([caa3a61](https://github.com/paradise-runner/toast/commit/caa3a61fa45fa6a2116847b8b2943216e524a1f7))
+
 ## [0.16.0](https://github.com/paradise-runner/toast/compare/v0.15.2...v0.16.0) (2026-12-14)
 
 
