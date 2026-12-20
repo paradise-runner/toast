@@ -2586,6 +2586,8 @@ func TestEnterContinuesMarkdownLists(t *testing.T) {
 		{"blockquote", "> quote", -1, "> quote\n> ", 1, 2},
 		{"nested blockquote", "> > deep", -1, "> > deep\n> > ", 1, 4},
 		{"list inside quote", "> - item", -1, "> - item\n> - ", 1, 4},
+		{"tab after quote", ">\tquote", -1, ">\tquote\n>\t", 1, 2},
+		{"tabs after nested quote", ">\t>\tdeep", -1, ">\t>\tdeep\n>\t>\t", 1, 4},
 		{"empty bullet ends list", "- ", -1, "", 0, 0},
 		{"empty task ends list", "- [ ] ", -1, "", 0, 0},
 		{"empty ordered ends list", "2. ", -1, "", 0, 0},
@@ -2724,6 +2726,55 @@ func TestEnterInsideMarkdownFenceDoesNotContinueList(t *testing.T) {
 	m = pressEnterAt(t, m, 3, len("- item"))
 	if got, want := m.buf.String(), content+"\n- "; got != want {
 		t.Fatalf("after fence: buffer = %q, want %q", got, want)
+	}
+}
+
+func TestEnterMarkdownFenceMatchesOpenerLength(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		line    int
+		want    string
+	}{
+		{
+			"short fence inside long fence stays inside",
+			"````md\n```\n- item\n```\n````",
+			2,
+			"````md\n```\n- item\n\n```\n````",
+		},
+		{
+			"long fence closes after inner example",
+			"````md\n```\n- a\n```\n````\n- item",
+			5,
+			"````md\n```\n- a\n```\n````\n- item\n- ",
+		},
+		{
+			"fence with info string does not close",
+			"```\n```go\n- item\n```",
+			2,
+			"```\n```go\n- item\n\n```",
+		},
+		{
+			"other fence char does not close",
+			"~~~\n```\n- item\n~~~",
+			2,
+			"~~~\n```\n- item\n\n~~~",
+		},
+		{
+			"longer closing fence closes",
+			"```\nx\n`````\n- item",
+			3,
+			"```\nx\n`````\n- item\n- ",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newListTestModel(tc.content, "notes.md")
+			m = pressEnterAt(t, m, tc.line, len(m.lineContent(tc.line)))
+			if got := m.buf.String(); got != tc.want {
+				t.Fatalf("buffer = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

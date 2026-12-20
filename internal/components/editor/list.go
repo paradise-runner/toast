@@ -47,7 +47,7 @@ func parseListMarker(line string) (listMarker, bool) {
 	for i < len(line) && line[i] == '>' {
 		quoted = true
 		i++
-		if i < len(line) && line[i] == ' ' {
+		if i < len(line) && (line[i] == ' ' || line[i] == '\t') {
 			i++
 		}
 		if j := skipBlanks(line, i); j < len(line) && line[j] == '>' {
@@ -151,22 +151,36 @@ func skipBlanks(s string, i int) int {
 	return i
 }
 
-// inMarkdownFence reports whether line sits inside a fenced code block.
+// inMarkdownFence reports whether line sits inside a fenced code block. As in
+// CommonMark, a fence closes only on a run of the opening character at least
+// as long as the opener with nothing but blanks after it, so a "````" block
+// can hold a "```" example.
 func (m *Model) inMarkdownFence(line int) bool {
-	fence := ""
+	var fenceChar byte
+	fenceLen := 0
 	for i := 0; i < line; i++ {
 		trimmed := strings.TrimSpace(m.lineContent(i))
-		if fence != "" {
-			if strings.HasPrefix(trimmed, fence) {
-				fence = ""
+		if fenceLen > 0 {
+			if n := fenceRunLen(trimmed, fenceChar); n >= fenceLen && n == len(trimmed) {
+				fenceLen = 0
 			}
 			continue
 		}
-		if mark, ok := markdownFence(trimmed); ok {
-			fence = mark
+		if _, ok := markdownFence(trimmed); ok {
+			fenceChar = trimmed[0]
+			fenceLen = fenceRunLen(trimmed, fenceChar)
 		}
 	}
-	return fence != ""
+	return fenceLen > 0
+}
+
+// fenceRunLen returns how many times c repeats at the start of s.
+func fenceRunLen(s string, c byte) int {
+	n := 0
+	for n < len(s) && s[n] == c {
+		n++
+	}
+	return n
 }
 
 // insertListNewline handles Enter on a list item or blockquote line in a prose
