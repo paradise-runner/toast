@@ -86,6 +86,10 @@ func (m *Model) isTriggerCompletion(msg tea.KeyPressMsg) bool {
 	return m.cfg.Keybindings.Match(msg, config.ActionTriggerCompletion)
 }
 
+func (m *Model) isAddCursorNext(msg tea.KeyPressMsg) bool {
+	return m.cfg.Keybindings.Match(msg, config.ActionAddCursorNext)
+}
+
 func (m *Model) isSettings(msg tea.KeyPressMsg) bool {
 	return m.cfg.Keybindings.Match(msg, config.ActionOpenSettings)
 }

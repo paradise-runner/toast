@@ -1163,6 +1163,9 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case m.isTriggerCompletion(msg):
 		return m.runAction(config.ActionTriggerCompletion)
 
+	case m.isAddCursorNext(msg):
+		return m.runAction(config.ActionAddCursorNext)
+
 	case m.isMarkdownPreview(msg):
 		return m.runAction(config.ActionMarkdownPreview)
 
@@ -1255,7 +1258,7 @@ func (m *Model) runAction(action string) tea.Cmd {
 		return func() tea.Msg { return messages.ThemePickerOpenMsg{} }
 
 	case config.ActionGoToDefinition:
-		if m.editor.Path() == "" {
+		if m.editor.Path() == "" || m.editor.MultiCursor() {
 			return nil
 		}
 		return func() tea.Msg {
@@ -1266,7 +1269,7 @@ func (m *Model) runAction(action string) tea.Cmd {
 		}
 
 	case config.ActionTriggerCompletion:
-		if m.focus != FocusEditor || m.editor.Path() == "" {
+		if m.focus != FocusEditor || m.editor.Path() == "" || m.editor.MultiCursor() {
 			return nil
 		}
 		return func() tea.Msg {
@@ -1275,6 +1278,11 @@ func (m *Model) runAction(action string) tea.Cmd {
 				Line: m.editor.CursorLine(), Col: m.editor.CursorCol(),
 			}
 		}
+
+	case config.ActionAddCursorNext:
+		m.setFocus(FocusEditor)
+		m.editor.AddNextOccurrence()
+		return nil
 
 	case config.ActionMarkdownPreview:
 		if isMarkdownPath(m.editor.Path()) {

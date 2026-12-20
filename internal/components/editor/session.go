@@ -78,6 +78,7 @@ func (m *Model) ApplySessionState(st SessionState) {
 	m.cursor = cursorPos{line: line, col: col}
 	m.preferredCol = col
 	m.selectionAnchor = nil
+	m.extraSelections = nil
 	m.viewportTop = st.ViewportTop
 	m.viewportLeft = st.ViewportLeft
 	m.applyFoldHeaders(st.Folds)

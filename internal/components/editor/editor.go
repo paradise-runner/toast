@@ -100,6 +100,7 @@ func (m *Model) restoreReloadState(s reloadState) {
 	m.viewportTop = s.viewportTop
 	m.viewportLeft = s.viewportLeft
 	m.selectionAnchor = s.anchor
+	m.extraSelections = nil
 	m.clampCursor()
 	if m.selectionAnchor != nil {
 		if m.selectionAnchor.line >= m.buf.LineCount() {
@@ -123,6 +124,10 @@ type Model struct {
 	cursor          cursorPos
 	preferredCol    int        // remembered column for vertical moves
 	selectionAnchor *cursorPos // nil = no active selection
+	// extraSelections holds additional cursors for multi-cursor mode.
+	// Empty means single-cursor mode; every cursor is then represented by
+	// cursor/selectionAnchor as before.
+	extraSelections []multiSelection
 
 	findQuery     string
 	findMatchCase bool
@@ -281,21 +286,23 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.buf != nil {
 				preModified = m.buf.Modified()
 			}
-			if _, _, active := m.selectionRange(); active {
-				m.deleteSelection()
-			}
 			text := normalizePasteText(msg.Content)
-			offset := m.cursorOffset()
-			m.buf.Insert(offset, text)
-			lines := strings.Split(text, "\n")
-			if len(lines) == 1 {
-				m.cursor.col += len(text)
-			} else {
-				m.cursor.line += len(lines) - 1
-				m.cursor.col = len(lines[len(lines)-1])
+			if !m.replaceMultiSelections(text) {
+				if _, _, active := m.selectionRange(); active {
+					m.deleteSelection()
+				}
+				offset := m.cursorOffset()
+				m.buf.Insert(offset, text)
+				lines := strings.Split(text, "\n")
+				if len(lines) == 1 {
+					m.cursor.col += len(text)
+				} else {
+					m.cursor.line += len(lines) - 1
+					m.cursor.col = len(lines[len(lines)-1])
+				}
+				m.preferredCol = m.cursor.col
+				m.recomputeGutterWidth()
 			}
-			m.preferredCol = m.cursor.col
-			m.recomputeGutterWidth()
 			m.reparseSyntax()
 			m.clampViewport()
 			if m.buf != nil && m.buf.Modified() != preModified {
@@ -327,6 +334,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.path = msg.path
 		m.cursor = cursorPos{}
 		m.selectionAnchor = nil
+		m.extraSelections = nil
 		m.mouseDragging = false
 		m.mouseDragEdge = 0
 		m.dragScrolling = false
@@ -383,7 +391,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case messages.CompletionResultMsg:
-		if m.focused && msg.BufferID == m.bufferID && msg.Generation == m.buf.Generation() && msg.Path == m.path &&
+		if m.focused && !m.MultiCursor() && msg.BufferID == m.bufferID && msg.Generation == m.buf.Generation() && msg.Path == m.path &&
 			msg.Line == m.cursor.line && msg.Col == m.cursor.col {
 			m.completion.show(msg.Items, msg.Line, msg.Col)
 		}
@@ -606,6 +614,7 @@ func (m *Model) RestoreSnapshot(snap BufferSnapshot, bufferID int, path string) 
 	m.buf = snap.buf
 	m.cursor = snap.cursor
 	m.selectionAnchor = snap.selectionAnchor
+	m.extraSelections = nil
 	m.findQuery = snap.findQuery
 	m.findMatchCase = snap.findMatchCase
 	m.findWholeWord = snap.findWholeWord
@@ -722,6 +731,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 
 	requestCompletion := false
+
+	if m.MultiCursor() && !keepsMultiCursor(msg) {
+		m.collapseMultiCursor()
+	}
 
 	// Handle Super (Cmd) key combinations for copy/cut/paste/select-all and arrow jumps.
 	if msg.Mod.Contains(tea.ModSuper) {
@@ -886,6 +899,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 
 	switch msg.String() {
+	case "escape", "esc":
+		m.collapseMultiCursor()
+		m.clearSelection()
 	case "up":
 		m.clearSelection()
 		m.moveCursorUp(1)
@@ -997,46 +1013,56 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+v":
 		text := normalizePasteText(clipboard.Paste())
 		if text != "" {
+			if !m.replaceMultiSelections(text) {
+				if _, _, active := m.selectionRange(); active {
+					m.deleteSelection()
+				}
+				offset := m.cursorOffset()
+				m.buf.Insert(offset, text)
+				// Advance cursor past pasted text (handle multi-line paste).
+				lines := strings.Split(text, "\n")
+				if len(lines) == 1 {
+					m.cursor.col += len(text)
+				} else {
+					m.cursor.line += len(lines) - 1
+					m.cursor.col = len(lines[len(lines)-1])
+				}
+				m.preferredCol = m.cursor.col
+				m.recomputeGutterWidth()
+			}
+		}
+	case "enter":
+		if !m.insertMultiNewline() {
 			if _, _, active := m.selectionRange(); active {
 				m.deleteSelection()
 			}
-			offset := m.cursorOffset()
-			m.buf.Insert(offset, text)
-			// Advance cursor past pasted text (handle multi-line paste).
-			lines := strings.Split(text, "\n")
-			if len(lines) == 1 {
-				m.cursor.col += len(text)
-			} else {
-				m.cursor.line += len(lines) - 1
-				m.cursor.col = len(lines[len(lines)-1])
-			}
-			m.preferredCol = m.cursor.col
-			m.recomputeGutterWidth()
+			m.insertNewline()
 		}
-	case "enter":
-		if _, _, active := m.selectionRange(); active {
-			m.deleteSelection()
-		}
-		m.insertNewline()
 	case "backspace":
-		if _, _, active := m.selectionRange(); active {
-			m.deleteSelection()
-		} else {
-			m.deleteBackward()
+		if !m.backspaceMulti() {
+			if _, _, active := m.selectionRange(); active {
+				m.deleteSelection()
+			} else {
+				m.deleteBackward()
+			}
 		}
 		requestCompletion = true
 	case "delete":
-		if _, _, active := m.selectionRange(); active {
-			m.deleteSelection()
-		} else {
-			m.deleteForward()
+		if !m.deleteMulti() {
+			if _, _, active := m.selectionRange(); active {
+				m.deleteSelection()
+			} else {
+				m.deleteForward()
+			}
 		}
 		requestCompletion = true
 	case "tab":
-		if _, _, active := m.selectionRange(); active {
-			m.deleteSelection()
+		if !m.insertMultiTab() {
+			if _, _, active := m.selectionRange(); active {
+				m.deleteSelection()
+			}
+			m.insertTab()
 		}
-		m.insertTab()
 	case "shift+tab":
 		m.dedent()
 	case "ctrl+shift+i":
@@ -1074,9 +1100,6 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			break // don't insert alt-key combos as text
 		}
 		if len(msg.Text) > 0 {
-			if _, _, active := m.selectionRange(); active {
-				m.deleteSelection()
-			}
 			// Only insert printable runes — filter out escape sequences and control chars.
 			var printable []rune
 			for _, r := range []rune(msg.Text) {
@@ -1085,7 +1108,13 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				}
 			}
 			if len(printable) > 0 {
-				m.insertRunes(printable)
+				text := string(printable)
+				if !m.replaceMultiSelections(text) {
+					if _, _, active := m.selectionRange(); active {
+						m.deleteSelection()
+					}
+					m.insertRunes(printable)
+				}
 				requestCompletion = !unicode.IsSpace(printable[len(printable)-1])
 			}
 		}
@@ -1098,7 +1127,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		modifiedCmd = m.emitModified()
 	}
 	var completionCmd tea.Cmd
-	if requestCompletion {
+	if requestCompletion && !m.MultiCursor() {
 		completionCmd = m.requestCompletion()
 	}
 	switch {
@@ -1124,6 +1153,7 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	}
 	switch msg.Button {
 	case tea.MouseLeft:
+		m.extraSelections = nil
 		// A click on the fold indicator toggles the region instead of moving
 		// the caret.
 		if !msg.Mod.Contains(tea.ModCtrl) && m.foldCaretHit(msg.X, msg.Y) {
@@ -1713,7 +1743,7 @@ func (m *Model) insertTab() {
 }
 
 func (m Model) requestCompletion() tea.Cmd {
-	if m.path == "" || m.bufferID == 0 || m.buf == nil {
+	if m.MultiCursor() || m.path == "" || m.bufferID == 0 || m.buf == nil {
 		return nil
 	}
 	bufferID := m.bufferID
@@ -2259,15 +2289,15 @@ func (m Model) View() tea.View {
 		// Selection ranges, like syntax spans and find ranges, are raw
 		// line-relative byte offsets. Keep that coordinate system even when
 		// rendering a wrapped chunk or a horizontally scrolled slice.
-		lineSelRange := m.selectionRangeForLine(bufLine, lineOffset, lineOffset+len(lineContent))
+		lineSelRanges := m.selectionRangesForLine(bufLine, lineOffset, lineOffset+len(lineContent))
 		findRanges := m.findRangesForLineRange(bufLine, lineOffset, lineOffset+len(lineContent))
 		diagRanges := m.diagRangesForLine(bufLine, lineOffset, lineOffset+len(lineContent))
 
 		var renderedContent string
 		if isCurrentLine && m.focused {
-			renderedContent = m.renderHighlightedLine(bufLine, lineContent, lineHighlight, contentWidth, lineSelRange, lineOffset, findRanges, diagRanges)
+			renderedContent = m.renderHighlightedLine(bufLine, lineContent, lineHighlight, contentWidth, lineSelRanges, lineOffset, findRanges, diagRanges)
 		} else {
-			renderedContent = m.renderHighlightedLine(bufLine, lineContent, bgColor, contentWidth, lineSelRange, lineOffset, findRanges, diagRanges)
+			renderedContent = m.renderHighlightedLine(bufLine, lineContent, bgColor, contentWidth, lineSelRanges, lineOffset, findRanges, diagRanges)
 		}
 
 		if screenRow > 0 {
@@ -2330,12 +2360,12 @@ func (m Model) View() tea.View {
 
 // renderHighlightedLine renders a line with syntax highlighting applied.
 // If padWidth > 0, pads the result to that width with the background color.
-// selRange, if non-nil, is a [start, end) pair of raw line-relative byte offsets
-// (before lineOffset adjustment) indicating the selected region.
+// selRanges are [start, end) pairs of raw line-relative byte offsets
+// (before lineOffset adjustment) indicating selected regions.
 // lineOffset is the raw line-relative byte index where `text` starts (normally m.viewportLeft).
 // diagRanges are diagnostic spans in the same raw line-relative coordinate
 // system; they are rendered as underlines in the severity's theme color.
-func (m Model) renderHighlightedLine(bufLine int, text string, bg color.Color, padWidth int, selRange *[2]int, lineOffset int, findRanges []lineFindMatch, diagRanges []lineDiagRange) string {
+func (m Model) renderHighlightedLine(bufLine int, text string, bg color.Color, padWidth int, selRanges [][2]int, lineOffset int, findRanges []lineFindMatch, diagRanges []lineDiagRange) string {
 	// Determine selection background.
 	var selBg color.Color = lipgloss.Color("#45475a") // default
 	if m.theme != nil {
@@ -2382,8 +2412,10 @@ func (m Model) renderHighlightedLine(bufLine int, text string, bg color.Color, p
 				return matchBg
 			}
 		}
-		if selRange != nil && rawPos >= selRange[0] && rawPos < selRange[1] {
-			return selBg
+		for _, r := range selRanges {
+			if rawPos >= r[0] && rawPos < r[1] {
+				return selBg
+			}
 		}
 		return bg
 	}
@@ -2430,12 +2462,12 @@ func (m Model) renderHighlightedLine(bufLine int, text string, bg color.Color, p
 		segEnd := segStart + len(textSlice)
 		for len(remaining) > 0 {
 			nextBoundary := segEnd
-			if selRange != nil {
-				if selRange[0] > pos && selRange[0] < nextBoundary {
-					nextBoundary = selRange[0]
+			for _, r := range selRanges {
+				if r[0] > pos && r[0] < nextBoundary {
+					nextBoundary = r[0]
 				}
-				if selRange[1] > pos && selRange[1] < nextBoundary {
-					nextBoundary = selRange[1]
+				if r[1] > pos && r[1] < nextBoundary {
+					nextBoundary = r[1]
 				}
 			}
 			for _, r := range findRanges {
