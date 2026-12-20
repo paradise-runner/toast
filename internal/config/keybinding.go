@@ -36,6 +36,10 @@ const (
 	ActionUnfoldAll         = "unfold_all"
 	ActionOpenSettings      = "open_settings"
 	ActionEscape            = "escape"
+	// ActionPasteClean and ActionPasteRaw have no default keybinding: they
+	// are palette commands that users may bind in their config.
+	ActionPasteClean = "paste_clean"
+	ActionPasteRaw   = "paste_raw"
 )
 
 // modifierOrder defines the canonical modifier ordering used by

@@ -29,6 +29,13 @@ func commandByID(id string) Command {
 	return Command{}
 }
 
+// paletteOnly lists commands that intentionally have no default keybinding.
+var paletteOnly = map[string]bool{
+	config.ActionThemePicker: true,
+	config.ActionPasteClean:  true,
+	config.ActionPasteRaw:    true,
+}
+
 func TestDefaultCommands_WellFormed(t *testing.T) {
 	seen := make(map[string]bool)
 	for _, c := range DefaultCommands() {
@@ -45,9 +52,10 @@ func TestDefaultCommands_WellFormed(t *testing.T) {
 			t.Fatalf("duplicate command ID %q", c.ID)
 		}
 		seen[c.ID] = true
-		// Theme Picker is a palette-only action (no default keybinding); every
-		// other command must exist in the default keybinding map.
-		if _, ok := config.DefaultKeybindings()[c.ID]; !ok && c.ID != config.ActionThemePicker {
+		// Theme Picker and the paste commands are palette-only actions (no
+		// default keybinding); every other command must exist in the default
+		// keybinding map.
+		if _, ok := config.DefaultKeybindings()[c.ID]; !ok && !paletteOnly[c.ID] {
 			t.Errorf("command %q (%s) is missing a default keybinding and is not palette-only", c.Label, c.ID)
 		}
 	}
@@ -197,5 +205,14 @@ func TestKeybindingHintInRow(t *testing.T) {
 	row = m.rowLine(paletteCmd, 60)
 	if strings.Contains(row, "ctrl+shift+p") {
 		t.Fatalf("expected no palette key hint, got %q", row)
+	}
+}
+
+func TestDefaultCommands_IncludePasteCommands(t *testing.T) {
+	if c := commandByID(config.ActionPasteClean); c.Label != "Paste and Clean" {
+		t.Fatalf("paste_clean label = %q, want %q", c.Label, "Paste and Clean")
+	}
+	if c := commandByID(config.ActionPasteRaw); c.Label != "Paste Raw" {
+		t.Fatalf("paste_raw label = %q, want %q", c.Label, "Paste Raw")
 	}
 }

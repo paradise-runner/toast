@@ -281,21 +281,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.buf != nil {
 				preModified = m.buf.Modified()
 			}
-			if _, _, active := m.selectionRange(); active {
-				m.deleteSelection()
-			}
-			text := normalizePasteText(msg.Content)
-			offset := m.cursorOffset()
-			m.buf.Insert(offset, text)
-			lines := strings.Split(text, "\n")
-			if len(lines) == 1 {
-				m.cursor.col += len(text)
-			} else {
-				m.cursor.line += len(lines) - 1
-				m.cursor.col = len(lines[len(lines)-1])
-			}
-			m.preferredCol = m.cursor.col
-			m.recomputeGutterWidth()
+			m.insertPaste(msg.Content, pasteDefault)
 			m.reparseSyntax()
 			m.clampViewport()
 			if m.buf != nil && m.buf.Modified() != preModified {
@@ -744,23 +730,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		case 'v':
-			text := normalizePasteText(clipboard.Paste())
-			if text != "" {
-				if _, _, active := m.selectionRange(); active {
-					m.deleteSelection()
-				}
-				offset := m.cursorOffset()
-				m.buf.Insert(offset, text)
-				lines := strings.Split(text, "\n")
-				if len(lines) == 1 {
-					m.cursor.col += len(text)
-				} else {
-					m.cursor.line += len(lines) - 1
-					m.cursor.col = len(lines[len(lines)-1])
-				}
-				m.preferredCol = m.cursor.col
-				m.recomputeGutterWidth()
-			}
+			m.insertPaste(clipboard.Paste(), pasteDefault)
 			m.reparseSyntax()
 			m.clampViewport()
 			if m.buf != nil && m.buf.Modified() != preModified {
@@ -995,24 +965,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.deleteSelection()
 		}
 	case "ctrl+v":
-		text := normalizePasteText(clipboard.Paste())
-		if text != "" {
-			if _, _, active := m.selectionRange(); active {
-				m.deleteSelection()
-			}
-			offset := m.cursorOffset()
-			m.buf.Insert(offset, text)
-			// Advance cursor past pasted text (handle multi-line paste).
-			lines := strings.Split(text, "\n")
-			if len(lines) == 1 {
-				m.cursor.col += len(text)
-			} else {
-				m.cursor.line += len(lines) - 1
-				m.cursor.col = len(lines[len(lines)-1])
-			}
-			m.preferredCol = m.cursor.col
-			m.recomputeGutterWidth()
-		}
+		m.insertPaste(clipboard.Paste(), pasteDefault)
 	case "enter":
 		if _, _, active := m.selectionRange(); active {
 			m.deleteSelection()

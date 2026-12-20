@@ -102,6 +102,14 @@ func (m *Model) isUnfoldAll(msg tea.KeyPressMsg) bool {
 	return m.cfg.Keybindings.Match(msg, config.ActionUnfoldAll)
 }
 
+func (m *Model) isPasteClean(msg tea.KeyPressMsg) bool {
+	return m.cfg.Keybindings.Match(msg, config.ActionPasteClean)
+}
+
+func (m *Model) isPasteRaw(msg tea.KeyPressMsg) bool {
+	return m.cfg.Keybindings.Match(msg, config.ActionPasteRaw)
+}
+
 func (m *Model) isEscape(msg tea.KeyPressMsg) bool {
 	return m.cfg.Keybindings.MatchEscape(msg)
 }

@@ -528,6 +528,11 @@ func buildGroups(themes []string) []group {
 					getCycle: func(c *config.Config) string { return autoSaveDelayLabel(c.Editor.AutoSaveDelayMs) },
 					setCycle: func(c *config.Config, v string) { c.Editor.AutoSaveDelayMs = autoSaveDelayMS(v) },
 				},
+				{
+					label: "Clean Prose Paste", kind: kindToggle,
+					getBool: func(c *config.Config) bool { return c.Editor.CleanPaste },
+					setBool: func(c *config.Config, v bool) { c.Editor.CleanPaste = v },
+				},
 			},
 		},
 		{
