@@ -98,6 +98,13 @@ func (c *Client) Initialize(rootURI string) error {
 				"hover": map[string]interface{}{
 					"contentFormat": []string{"plaintext", "markdown"},
 				},
+				"codeAction": map[string]interface{}{
+					"codeActionLiteralSupport": map[string]interface{}{
+						"codeActionKind": map[string]interface{}{
+							"valueSet": []string{"quickfix"},
+						},
+					},
+				},
 				"publishDiagnostics": map[string]interface{}{},
 			},
 		},
@@ -315,6 +322,93 @@ func (c *Client) Hover(bufferID int, path string, line, col int) {
 		}
 		c.send(msg)
 	}()
+}
+
+// CodeAction requests quick-fix actions for the diagnostic at the given range.
+// The result is dispatched asynchronously via the send function.
+func (c *Client) CodeAction(bufferID, generation int, path string, diag messages.Diagnostic) {
+	go func() {
+		rng := Range{
+			Start: Position{Line: diag.Line, Character: diag.Col},
+			End:   Position{Line: diag.EndLine, Character: diag.EndCol},
+		}
+		params := CodeActionParams{
+			TextDocument: TextDocumentIdentifier{URI: URIFromPath(path)},
+			Range:        rng,
+			Context: CodeActionContext{
+				Diagnostics: []LSPDiagnostic{{
+					Range: rng, Severity: diag.Severity, Message: diag.Message, Source: diag.Source,
+				}},
+				Only: []string{"quickfix"},
+			},
+		}
+		raw, err := c.call(context.Background(), "textDocument/codeAction", params)
+		if err != nil {
+			return
+		}
+		c.send(messages.CodeActionResultMsg{
+			BufferID: bufferID, Generation: generation, Path: path,
+			Diagnostic: diag, Actions: parseCodeActions(raw, path),
+		})
+	}()
+}
+
+// parseCodeActions flattens the quick-fix actions in a codeAction response into
+// text edits for path. Actions without edits for path are dropped.
+func parseCodeActions(raw json.RawMessage, path string) []messages.CodeAction {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var items []LSPCodeAction
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return nil
+	}
+	targetURI := URIFromPath(path)
+	var actions []messages.CodeAction
+	for _, item := range items {
+		if item.Kind != "" && !strings.HasPrefix(item.Kind, "quickfix") {
+			continue
+		}
+		if item.Edit == nil {
+			continue
+		}
+		edits := workspaceEditsFor(item.Edit, targetURI)
+		if len(edits) == 0 {
+			continue
+		}
+		actions = append(actions, messages.CodeAction{Title: item.Title, Kind: item.Kind, Edits: edits})
+	}
+	return actions
+}
+
+func workspaceEditsFor(edit *WorkspaceEdit, targetURI string) []messages.TextEdit {
+	var rawEdits []LSPTextEdit
+	if changes := edit.Changes[targetURI]; len(changes) > 0 {
+		rawEdits = changes
+	} else {
+		for _, raw := range edit.DocumentChanges {
+			var doc struct {
+				TextDocument TextDocumentIdentifier `json:"textDocument"`
+				Edits        []LSPTextEdit          `json:"edits"`
+			}
+			if err := json.Unmarshal(raw, &doc); err != nil || doc.TextDocument.URI != targetURI {
+				continue
+			}
+			rawEdits = append(rawEdits, doc.Edits...)
+		}
+	}
+	if len(rawEdits) == 0 {
+		return nil
+	}
+	edits := make([]messages.TextEdit, 0, len(rawEdits))
+	for _, e := range rawEdits {
+		edits = append(edits, messages.TextEdit{
+			Line: e.Range.Start.Line, Col: e.Range.Start.Character,
+			EndLine: e.Range.End.Line, EndCol: e.Range.End.Character,
+			NewText: e.NewText,
+		})
+	}
+	return edits
 }
 
 // Definition requests the definition location for the symbol at the given position.

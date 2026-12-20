@@ -161,6 +161,7 @@ type Model struct {
 	diagnostics []messages.Diagnostic
 	lineKinds   []messages.GitLineKind
 	completion  completionState
+	quickfix    quickfixState
 	focused     bool
 	binaryFile  bool
 	loadError   string
@@ -247,6 +248,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseClickMsg:
 		if m.focused {
 			m.completion.hide()
+			m.quickfix.hide()
 			m.hover.hide()
 			return m.handleMouseClick(msg)
 		}
@@ -260,6 +262,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseReleaseMsg:
 		if m.focused {
 			m.completion.hide()
+			m.quickfix.hide()
 			m.hover.hide()
 			return m.handleMouseRelease(msg)
 		}
@@ -270,6 +273,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseWheelMsg:
 		if m.focused {
 			m.completion.hide()
+			m.quickfix.hide()
 			m.hover.hide()
 			return m.handleMouseWheel(msg)
 		}
@@ -277,6 +281,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.PasteMsg:
 		if m.focused && m.buf != nil && msg.Content != "" && !m.cannotDisplayFile() {
 			m.completion.hide()
+			m.quickfix.hide()
 			preModified := false
 			if m.buf != nil {
 				preModified = m.buf.Modified()
@@ -334,6 +339,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.viewportTop = 0
 		m.viewportLeft = 0
 		m.completion.hide()
+		m.quickfix.hide()
 		m.clearFindState()
 		m.wrapMode = m.cfg.Editor.WordWrap || isTextPath(msg.path)
 		m.invalidateFolds()
@@ -386,6 +392,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.focused && msg.BufferID == m.bufferID && msg.Generation == m.buf.Generation() && msg.Path == m.path &&
 			msg.Line == m.cursor.line && msg.Col == m.cursor.col {
 			m.completion.show(msg.Items, msg.Line, msg.Col)
+		}
+
+	case messages.CodeActionResultMsg:
+		if m.focused && m.buf != nil && msg.BufferID == m.bufferID && msg.Path == m.path &&
+			msg.Generation == m.buf.Generation() && len(msg.Actions) > 0 {
+			if d, ok := m.diagnosticAtCursor(); ok && d.Line == msg.Diagnostic.Line && d.Col == msg.Diagnostic.Col &&
+				d.EndLine == msg.Diagnostic.EndLine && d.EndCol == msg.Diagnostic.EndCol {
+				m.quickfix.show(msg.Actions)
+			}
 		}
 
 	case messages.GoToLineMsg:
@@ -629,6 +644,7 @@ func (m *Model) RestoreSnapshot(snap BufferSnapshot, bufferID int, path string) 
 	m.mouseDragEdge = 0
 	m.dragScrolling = false
 	m.completion.hide()
+	m.quickfix.hide()
 	m.visualRowCache = nil
 	m.chunkCache = nil
 	m.wrapCacheGen = 0
@@ -671,6 +687,30 @@ func (m Model) BufferID() int { return m.bufferID }
 // app uses this to keep routing motion and release events to the editor even
 // when the pointer is dragged over the tab bar, breadcrumbs, or status bar.
 func (m Model) IsDraggingSelection() bool { return m.mouseDragging }
+
+// DiagnosticAtCursor returns the diagnostic covering the cursor position (or
+// ending right at it, so ctrl+. on the word boundary still works).
+func (m Model) DiagnosticAtCursor() (messages.Diagnostic, bool) {
+	if d, ok := m.diagnosticAtCursor(); ok {
+		return d, true
+	}
+	return messages.Diagnostic{}, false
+}
+
+func (m Model) diagnosticAtCursor() (messages.Diagnostic, bool) {
+	if m.buf == nil {
+		return messages.Diagnostic{}, false
+	}
+	if d := m.diagnosticAt(m.cursor.line, m.cursor.col); d != nil {
+		return *d, true
+	}
+	if m.cursor.col > 0 {
+		if d := m.diagnosticAt(m.cursor.line, m.cursor.col-1); d != nil {
+			return *d, true
+		}
+	}
+	return messages.Diagnostic{}, false
+}
 
 // BufferGeneration returns the active buffer's edit generation.
 func (m Model) BufferGeneration() int {
@@ -718,6 +758,29 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		default:
 			m.completion.hide()
+		}
+	}
+
+	if m.quickfix.visible {
+		switch msg.String() {
+		case "up":
+			m.quickfix.moveUp()
+			return m, nil
+		case "down":
+			m.quickfix.moveDown()
+			return m, nil
+		case "enter":
+			if action := m.quickfix.accept(); action != nil {
+				if m.applyQuickFix(*action) && m.buf != nil && m.buf.Modified() != preModified {
+					return m, m.emitModified()
+				}
+			}
+			return m, nil
+		case "esc", "escape":
+			m.quickfix.hide()
+			return m, nil
+		default:
+			m.quickfix.hide()
 		}
 	}
 
@@ -2311,6 +2374,10 @@ func (m Model) View() tea.View {
 			menu := renderCompletion(m.completion, m.viewWidth, m.theme)
 			content = overlayCompletion(content, menu, cursorScreenX, cursorScreenY, m.viewWidth, m.viewHeight)
 		}
+		if m.quickfix.visible {
+			menu := renderQuickfix(m.quickfix, m.viewWidth, m.theme)
+			content = overlayCompletion(content, menu, cursorScreenX, cursorScreenY, m.viewWidth, m.viewHeight)
+		}
 		if m.hover.visible && m.theme != nil {
 			tooltip := renderHover(m.hover, m.hoverX, m.hoverY, m.viewHeight, m.theme)
 			content = overlayHover(content, tooltip, m.hoverX, m.hoverY, m.viewWidth, m.viewHeight)
@@ -2649,6 +2716,7 @@ func (m *Model) Focus() { m.focused = true }
 func (m *Model) Blur() {
 	m.focused = false
 	m.completion.hide()
+	m.quickfix.hide()
 	m.hover.hide()
 }
 

@@ -86,6 +86,10 @@ func (m *Model) isTriggerCompletion(msg tea.KeyPressMsg) bool {
 	return m.cfg.Keybindings.Match(msg, config.ActionTriggerCompletion)
 }
 
+func (m *Model) isQuickFix(msg tea.KeyPressMsg) bool {
+	return m.cfg.Keybindings.Match(msg, config.ActionQuickFix)
+}
+
 func (m *Model) isSettings(msg tea.KeyPressMsg) bool {
 	return m.cfg.Keybindings.Match(msg, config.ActionOpenSettings)
 }

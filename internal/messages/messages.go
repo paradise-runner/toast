@@ -129,6 +129,31 @@ type TextEdit struct {
 	NewText                    string
 }
 
+// CodeActionRequestMsg - editor wants LSP code actions for the diagnostic at
+// the cursor.
+type CodeActionRequestMsg struct {
+	BufferID   int
+	Generation int
+	Path       string
+	Diagnostic Diagnostic
+}
+
+// CodeActionResultMsg - code actions from LSP
+// CodeAction entries carry only edits for the requested file.
+type CodeActionResultMsg struct {
+	BufferID   int
+	Generation int
+	Path       string
+	Diagnostic Diagnostic
+	Actions    []CodeAction
+}
+
+// CodeAction - single quick-fix action with text edits for the active file.
+type CodeAction struct {
+	Title, Kind string
+	Edits       []TextEdit
+}
+
 // HoverRequestMsg - editor wants hover info
 type HoverRequestMsg struct {
 	BufferID  int

@@ -420,6 +420,13 @@ func (m *Manager) Hover(bufferID int, path, language string, line, col int) {
 	}
 }
 
+// CodeAction requests quick-fix code actions for a diagnostic.
+func (m *Manager) CodeAction(bufferID, generation int, path, language string, diag messages.Diagnostic) {
+	if c := m.getClient(language); c != nil {
+		c.CodeAction(bufferID, generation, path, diag)
+	}
+}
+
 // Definition requests the definition location for a symbol.
 func (m *Manager) Definition(bufferID int, path, language string, line, col int, navigate bool) {
 	if c := m.getClient(language); c != nil {

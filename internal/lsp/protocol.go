@@ -1,6 +1,9 @@
 package lsp
 
-import "net/url"
+import (
+	"encoding/json"
+	"net/url"
+)
 
 // RequestMessage is a JSON-RPC 2.0 request.
 type RequestMessage struct {
@@ -117,6 +120,40 @@ type LSPCompletionItem struct {
 	TextEditText     string                 `json:"textEditText,omitempty"`
 	InsertTextFormat int                    `json:"insertTextFormat,omitempty"`
 	TextEdit         *LSPCompletionTextEdit `json:"textEdit,omitempty"`
+}
+
+// CodeActionParams are the params for textDocument/codeAction.
+type CodeActionParams struct {
+	TextDocument TextDocumentIdentifier `json:"textDocument"`
+	Range        Range                  `json:"range"`
+	Context      CodeActionContext      `json:"context"`
+}
+
+// CodeActionContext carries the diagnostics a codeAction request applies to.
+type CodeActionContext struct {
+	Diagnostics []LSPDiagnostic `json:"diagnostics"`
+	Only        []string        `json:"only,omitempty"`
+	TriggerKind int             `json:"triggerKind,omitempty"`
+}
+
+// LSPCodeAction is a code action returned by textDocument/codeAction.
+type LSPCodeAction struct {
+	Title string         `json:"title"`
+	Kind  string         `json:"kind,omitempty"`
+	Edit  *WorkspaceEdit `json:"edit,omitempty"`
+}
+
+// WorkspaceEdit carries edits either keyed by URI (Changes) or as
+// documentChanges. Toast flattens both for the requested file.
+type WorkspaceEdit struct {
+	Changes         map[string][]LSPTextEdit `json:"changes,omitempty"`
+	DocumentChanges []json.RawMessage        `json:"documentChanges,omitempty"`
+}
+
+// LSPTextEdit is a ranged replacement in LSP UTF-16 coordinates.
+type LSPTextEdit struct {
+	Range   Range  `json:"range"`
+	NewText string `json:"newText"`
 }
 
 // HoverParams are the params for textDocument/hover.
