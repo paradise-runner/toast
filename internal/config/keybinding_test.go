@@ -2,6 +2,8 @@ package config
 
 import (
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 func TestDefaultKeybindingsNotEmpty(t *testing.T) {
@@ -154,5 +156,16 @@ func TestMergeNormalizesKeyStrings(t *testing.T) {
 	keys := merged[ActionNextTab]
 	if len(keys) != 1 || keys[0] != "alt+super+right" {
 		t.Errorf("expected alt+super+right, got %v", keys)
+	}
+}
+
+func TestQuickFixKeybinding(t *testing.T) {
+	km := DefaultKeybindings()
+	if got := km.FirstKey(ActionQuickFix); got != "ctrl+." {
+		t.Fatalf("FirstKey(quick_fix) = %q, want ctrl+.", got)
+	}
+	msg := tea.KeyPressMsg{Code: '.', Mod: tea.ModCtrl}
+	if !km.Match(msg, ActionQuickFix) {
+		t.Fatal("expected ctrl+. to match quick_fix")
 	}
 }

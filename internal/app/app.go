@@ -624,6 +624,18 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case messages.CompletionResultMsg:
 		m.updateEditor(msg)
 
+	case messages.CodeActionResultMsg:
+		if cmd := m.updateEditor(msg); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+
+	case messages.CodeActionRequestMsg:
+		if m.lspMgr != nil {
+			if language := m.languageForPath(msg.Path); language != "" {
+				m.lspMgr.CodeAction(msg.BufferID, msg.Generation, msg.Path, language, msg.Diagnostic)
+			}
+		}
+
 	case messages.CompletionRequestMsg:
 		if m.lspMgr != nil {
 			if language := m.languageForPath(msg.Path); language != "" {
@@ -1163,6 +1175,9 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case m.isTriggerCompletion(msg):
 		return m.runAction(config.ActionTriggerCompletion)
 
+	case m.isQuickFix(msg):
+		return m.runAction(config.ActionQuickFix)
+
 	case m.isMarkdownPreview(msg):
 		return m.runAction(config.ActionMarkdownPreview)
 
@@ -1273,6 +1288,22 @@ func (m *Model) runAction(action string) tea.Cmd {
 			return messages.CompletionRequestMsg{
 				BufferID: m.editor.BufferID(), Generation: m.editor.BufferGeneration(), Path: m.editor.Path(),
 				Line: m.editor.CursorLine(), Col: m.editor.CursorCol(),
+			}
+		}
+
+	case config.ActionQuickFix:
+		if m.editor.Path() == "" {
+			return nil
+		}
+		m.setFocus(FocusEditor)
+		diag, ok := m.editor.DiagnosticAtCursor()
+		if !ok {
+			return nil
+		}
+		bufferID, generation, path := m.editor.BufferID(), m.editor.BufferGeneration(), m.editor.Path()
+		return func() tea.Msg {
+			return messages.CodeActionRequestMsg{
+				BufferID: bufferID, Generation: generation, Path: path, Diagnostic: diag,
 			}
 		}
 
