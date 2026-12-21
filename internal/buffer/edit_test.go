@@ -111,3 +111,24 @@ func TestModifiedFlag_EditAndRevertWithoutUndo(t *testing.T) {
 		t.Fatal("buffer content matches saved content; Modified() should be false")
 	}
 }
+
+func TestReplaceBatchIsOneUndoStep(t *testing.T) {
+	b := NewEditBuffer("foo foo foo")
+	// Supplied out of order on purpose: ReplaceBatch sorts descending.
+	b.ReplaceBatch([]Edit{
+		{Start: 0, End: 3, Text: "bar"},
+		{Start: 8, End: 11, Text: "qux"},
+		{Start: 4, End: 7, Text: "mid"},
+	})
+	if got := b.String(); got != "bar mid qux" {
+		t.Fatalf("after batch: got %q, want %q", got, "bar mid qux")
+	}
+	b.Undo()
+	if got := b.String(); got != "foo foo foo" {
+		t.Fatalf("after undo: got %q, want %q", got, "foo foo foo")
+	}
+	b.Redo()
+	if got := b.String(); got != "bar mid qux" {
+		t.Fatalf("after redo: got %q, want %q", got, "bar mid qux")
+	}
+}

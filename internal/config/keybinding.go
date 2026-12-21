@@ -31,6 +31,7 @@ const (
 	ActionMarkdownPreview   = "markdown_preview"
 	ActionShowHover         = "show_hover"
 	ActionTriggerCompletion = "trigger_completion"
+	ActionAddCursorNext     = "add_cursor_next"
 	ActionToggleFold        = "toggle_fold"
 	ActionFoldAll           = "fold_all"
 	ActionUnfoldAll         = "unfold_all"
@@ -138,6 +139,7 @@ func DefaultKeybindings() KeybindingMap {
 		ActionMarkdownPreview:   {"ctrl+shift+m"},
 		ActionShowHover:         {"ctrl+shift+k"},
 		ActionTriggerCompletion: {"ctrl+space", "super+space"},
+		ActionAddCursorNext:     {"ctrl+d"},
 		ActionToggleFold:        {"ctrl+shift+[", "alt+t"},
 		ActionFoldAll:           {"ctrl+shift+alt+[", "alt+shift+t"},
 		ActionUnfoldAll:         {"ctrl+shift+alt+]", "alt+shift+u"},
