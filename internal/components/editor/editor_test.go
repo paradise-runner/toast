@@ -2541,3 +2541,248 @@ func TestFileLoadedMsg_OpenResetsCursor(t *testing.T) {
 		t.Fatalf("viewport = (%d,%d), want (0,0)", m.viewportTop, m.viewportLeft)
 	}
 }
+
+// ── Markdown list continuation ───────────────────────────────────────────────
+
+func newListTestModel(content, path string) Model {
+	cfg := config.Config{}
+	cfg.Editor.AutoIndent = true
+	m := New(nil, cfg)
+	m.buf = buffer.NewEditBuffer(content)
+	m.path = path
+	m.focused = true
+	return m
+}
+
+// pressEnterAt places the cursor at (line, col) and sends one Enter key.
+func pressEnterAt(t *testing.T, m Model, line, col int) Model {
+	t.Helper()
+	m.cursor = cursorPos{line: line, col: col}
+	m2, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	return m2.(Model)
+}
+
+func TestEnterContinuesMarkdownLists(t *testing.T) {
+	tests := []struct {
+		name     string
+		content  string
+		col      int // cursor column on line 0; -1 means end of line
+		want     string
+		wantLine int
+		wantCol  int
+	}{
+		{"dash bullet", "- item", -1, "- item\n- ", 1, 2},
+		{"star bullet", "* item", -1, "* item\n* ", 1, 2},
+		{"plus bullet", "+ item", -1, "+ item\n+ ", 1, 2},
+		{"task unchecked", "- [ ] todo", -1, "- [ ] todo\n- [ ] ", 1, 6},
+		{"task checked continues unchecked", "- [x] done", -1, "- [x] done\n- [ ] ", 1, 6},
+		{"ordered dot", "1. one", -1, "1. one\n2. ", 1, 3},
+		{"ordered paren", "1) one", -1, "1) one\n2) ", 1, 3},
+		{"ordered grows a digit", "9. nine", -1, "9. nine\n10. ", 1, 4},
+		{"ordered keeps zero padding", "07. seven", -1, "07. seven\n08. ", 1, 4},
+		{"indented bullet", "    - nested", -1, "    - nested\n    - ", 1, 6},
+		{"indented ordered", "   3. three", -1, "   3. three\n   4. ", 1, 6},
+		{"tab after marker", "-\titem", -1, "-\titem\n-\t", 1, 2},
+		{"blockquote", "> quote", -1, "> quote\n> ", 1, 2},
+		{"nested blockquote", "> > deep", -1, "> > deep\n> > ", 1, 4},
+		{"list inside quote", "> - item", -1, "> - item\n> - ", 1, 4},
+		{"tab after quote", ">\tquote", -1, ">\tquote\n>\t", 1, 2},
+		{"tabs after nested quote", ">\t>\tdeep", -1, ">\t>\tdeep\n>\t>\t", 1, 4},
+		{"empty bullet ends list", "- ", -1, "", 0, 0},
+		{"empty task ends list", "- [ ] ", -1, "", 0, 0},
+		{"empty ordered ends list", "2. ", -1, "", 0, 0},
+		{"empty indented bullet ends list", "  - ", -1, "", 0, 0},
+		{"bare quote ends quote", ">", -1, "", 0, 0},
+		{"empty quote ends quote", "> ", -1, "", 0, 0},
+		{"empty nested quote ends quote", "> > ", -1, "", 0, 0},
+		{"split mid item", "- foobar", 5, "- foo\n- bar", 1, 2},
+		{"split mid ordered", "4. ab", 4, "4. a\n5. b", 1, 3},
+		{"cursor inside marker falls back", "- item", 1, "-\n item", 1, 0},
+		{"cursor at line start falls back", "- item", 0, "\n- item", 1, 0},
+		{"plain prose", "just text", -1, "just text\n", 1, 0},
+		{"thematic break is not a list", "* * *", -1, "* * *\n", 1, 0},
+		{"dash without space is not a list", "-item", -1, "-item\n", 1, 0},
+		{"decimal number is not a list", "1.5 items", -1, "1.5 items\n", 1, 0},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newListTestModel(tc.content, "notes.md")
+			col := tc.col
+			if col < 0 {
+				col = len(tc.content)
+			}
+			m = pressEnterAt(t, m, 0, col)
+			if got := m.buf.String(); got != tc.want {
+				t.Fatalf("buffer = %q, want %q", got, tc.want)
+			}
+			if m.cursor.line != tc.wantLine || m.cursor.col != tc.wantCol {
+				t.Fatalf("cursor = %d:%d, want %d:%d", m.cursor.line, m.cursor.col, tc.wantLine, tc.wantCol)
+			}
+		})
+	}
+}
+
+func TestEnterListContinuationFileTypes(t *testing.T) {
+	for _, path := range []string{"a.md", "a.markdown", "a.mdx", "a.txt", "A.MD"} {
+		m := newListTestModel("- item", path)
+		m = pressEnterAt(t, m, 0, 6)
+		if got := m.buf.String(); got != "- item\n- " {
+			t.Fatalf("%s: buffer = %q, want list continuation", path, got)
+		}
+	}
+}
+
+func TestEnterInCodeFileKeepsAutoIndent(t *testing.T) {
+	content := "\t// - item\n\t> x"
+	m := newListTestModel(content, "main.go")
+	m = pressEnterAt(t, m, 0, len("\t// - item"))
+	if got, want := m.buf.String(), "\t// - item\n\t\n\t> x"; got != want {
+		t.Fatalf("buffer = %q, want %q", got, want)
+	}
+	if m.cursor.line != 1 || m.cursor.col != 1 {
+		t.Fatalf("cursor = %d:%d, want 1:1", m.cursor.line, m.cursor.col)
+	}
+
+	m = newListTestModel("- item", "main.go")
+	m = pressEnterAt(t, m, 0, 6)
+	if got, want := m.buf.String(), "- item\n"; got != want {
+		t.Fatalf("go file got list continuation: %q", got)
+	}
+}
+
+func TestEnterListContinuationOffWithoutAutoIndent(t *testing.T) {
+	m := newListTestModel("- item", "notes.md")
+	m.cfg.Editor.AutoIndent = false
+	m = pressEnterAt(t, m, 0, 6)
+	if got, want := m.buf.String(), "- item\n"; got != want {
+		t.Fatalf("buffer = %q, want %q", got, want)
+	}
+}
+
+func TestEnterListContinuationIsOneUndoStep(t *testing.T) {
+	cases := []struct {
+		name    string
+		content string
+		col     int
+	}{
+		{"continue", "- a\n- item", len("- item")},
+		{"split", "- a\n- item", len("- it")},
+		{"exit", "- a\n- ", len("- ")},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newListTestModel(tc.content, "notes.md")
+			m = pressEnterAt(t, m, 1, tc.col)
+			if m.buf.String() == tc.content {
+				t.Fatal("precondition: Enter did not change the buffer")
+			}
+			m2, _ := m.Update(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
+			if got := m2.(Model).buf.String(); got != tc.content {
+				t.Fatalf("after one undo buffer = %q, want %q", got, tc.content)
+			}
+		})
+	}
+}
+
+func TestEnterListContinuationCRLF(t *testing.T) {
+	// End-of-line cursor may sit before or after the \r; both continue the
+	// list with a CRLF break so the file keeps one line ending style.
+	for _, col := range []int{len("- item"), len("- item\r")} {
+		m := newListTestModel("- item\r\nnext\r\n", "notes.md")
+		m = pressEnterAt(t, m, 0, col)
+		if got, want := m.buf.String(), "- item\r\n- \r\nnext\r\n"; got != want {
+			t.Fatalf("col %d: buffer = %q, want %q", col, got, want)
+		}
+		if m.cursor.line != 1 || m.cursor.col != 2 {
+			t.Fatalf("col %d: cursor = %d:%d, want 1:2", col, m.cursor.line, m.cursor.col)
+		}
+	}
+
+	m := newListTestModel("- foobar\r\n", "notes.md")
+	m = pressEnterAt(t, m, 0, len("- foo"))
+	if got, want := m.buf.String(), "- foo\r\n- bar\r\n"; got != want {
+		t.Fatalf("split: buffer = %q, want %q", got, want)
+	}
+
+	m = newListTestModel("- \r\n", "notes.md")
+	m = pressEnterAt(t, m, 0, len("- \r"))
+	if got, want := m.buf.String(), "\r\n"; got != want {
+		t.Fatalf("exit: buffer = %q, want %q", got, want)
+	}
+	if m.cursor.col != 0 {
+		t.Fatalf("exit: cursor col = %d, want 0", m.cursor.col)
+	}
+}
+
+func TestEnterInsideMarkdownFenceDoesNotContinueList(t *testing.T) {
+	content := "```yaml\n- key\n```\n- item"
+	m := newListTestModel(content, "notes.md")
+	m = pressEnterAt(t, m, 1, len("- key"))
+	if got, want := m.buf.String(), "```yaml\n- key\n\n```\n- item"; got != want {
+		t.Fatalf("inside fence: buffer = %q, want %q", got, want)
+	}
+
+	m = newListTestModel(content, "notes.md")
+	m = pressEnterAt(t, m, 3, len("- item"))
+	if got, want := m.buf.String(), content+"\n- "; got != want {
+		t.Fatalf("after fence: buffer = %q, want %q", got, want)
+	}
+}
+
+func TestEnterMarkdownFenceMatchesOpenerLength(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		line    int
+		want    string
+	}{
+		{
+			"short fence inside long fence stays inside",
+			"````md\n```\n- item\n```\n````",
+			2,
+			"````md\n```\n- item\n\n```\n````",
+		},
+		{
+			"long fence closes after inner example",
+			"````md\n```\n- a\n```\n````\n- item",
+			5,
+			"````md\n```\n- a\n```\n````\n- item\n- ",
+		},
+		{
+			"fence with info string does not close",
+			"```\n```go\n- item\n```",
+			2,
+			"```\n```go\n- item\n\n```",
+		},
+		{
+			"other fence char does not close",
+			"~~~\n```\n- item\n~~~",
+			2,
+			"~~~\n```\n- item\n\n~~~",
+		},
+		{
+			"longer closing fence closes",
+			"```\nx\n`````\n- item",
+			3,
+			"```\nx\n`````\n- item\n- ",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newListTestModel(tc.content, "notes.md")
+			m = pressEnterAt(t, m, tc.line, len(m.lineContent(tc.line)))
+			if got := m.buf.String(); got != tc.want {
+				t.Fatalf("buffer = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestEnterWithSelectionContinuesList(t *testing.T) {
+	m := newListTestModel("- foo bar", "notes.md")
+	m.selectionAnchor = &cursorPos{line: 0, col: 5}
+	m = pressEnterAt(t, m, 0, len("- foo bar"))
+	if got, want := m.buf.String(), "- foo\n- "; got != want {
+		t.Fatalf("buffer = %q, want %q", got, want)
+	}
+}
