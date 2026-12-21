@@ -1172,6 +1172,12 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case m.isPrevTab(msg):
 		return m.runAction(config.ActionPrevTab)
 
+	case m.isPasteClean(msg):
+		return m.runAction(config.ActionPasteClean)
+
+	case m.isPasteRaw(msg):
+		return m.runAction(config.ActionPasteRaw)
+
 	case m.isEscape(msg):
 		if m.searchOpen {
 			m.closeSearch()
@@ -1348,6 +1354,19 @@ func (m *Model) runAction(action string) tea.Cmd {
 		updated, _ := m.editor.Update(tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl})
 		m.editor = updated.(editor.Model)
 		return nil
+
+	case config.ActionPasteClean, config.ActionPasteRaw:
+		if m.editor.Path() == "" {
+			return nil
+		}
+		m.setFocus(FocusEditor)
+		var cmd tea.Cmd
+		if action == config.ActionPasteClean {
+			m.editor, cmd = m.editor.PasteClean()
+		} else {
+			m.editor, cmd = m.editor.PasteRaw()
+		}
+		return cmd
 
 	default:
 		return nil

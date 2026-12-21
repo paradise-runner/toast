@@ -2786,3 +2786,221 @@ func TestEnterWithSelectionContinuesList(t *testing.T) {
 		t.Fatalf("buffer = %q, want %q", got, want)
 	}
 }
+
+// ── Prose paste cleanup (issue #126) ─────────────────────────────────────────
+
+// newPasteTestModel builds a focused editor on path with the clean-paste
+// toggle set as given.
+func newPasteTestModel(t *testing.T, path, content string, cleanPaste bool) Model {
+	t.Helper()
+	m := newThemedTestModel(t, content)
+	m.path = path
+	m.cfg.Editor.CleanPaste = cleanPaste
+	m.focused = true
+	return m
+}
+
+// prosePasteInput is a hard-wrapped, junk-laden paste as it arrives from a
+// web page or PDF.
+const prosePasteInput = "First\u00a0para\u200b\nwraps here  \n\n\n\nSecond para"
+
+// prosePasteWant is prosePasteInput after cleanup.
+const prosePasteWant = "First para wraps here\n\nSecond para"
+
+// pastePaths are the three editor paste entry points the issue lists: the
+// terminal bracketed paste, in-app Ctrl+V, and Cmd+V.
+var pastePaths = []struct {
+	name  string
+	paste func(m Model, text string) Model
+}{
+	{"bracketed paste", func(m Model, text string) Model {
+		out, _ := m.Update(tea.PasteMsg{Content: text})
+		return out.(Model)
+	}},
+	{"ctrl+v", func(m Model, text string) Model {
+		clipboard.Copy(text)
+		out, _ := m.Update(tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl})
+		return out.(Model)
+	}},
+	{"cmd+v", func(m Model, text string) Model {
+		clipboard.Copy(text)
+		out, _ := m.Update(tea.KeyPressMsg{Code: 'v', Mod: tea.ModSuper})
+		return out.(Model)
+	}},
+}
+
+func TestProsePaste_AllPathsCleanMarkdown(t *testing.T) {
+	for _, p := range pastePaths {
+		t.Run(p.name, func(t *testing.T) {
+			m := newPasteTestModel(t, "post.md", "", true)
+			m = p.paste(m, prosePasteInput)
+			if got := m.buf.String(); got != prosePasteWant {
+				t.Fatalf("buffer = %q, want %q", got, prosePasteWant)
+			}
+			// Cursor math uses the cleaned text: 3 lines, not the raw 6.
+			if m.cursor.line != 2 || m.cursor.col != len("Second para") {
+				t.Fatalf("cursor = %+v, want {line:2 col:%d}", m.cursor, len("Second para"))
+			}
+			if m.preferredCol != m.cursor.col {
+				t.Fatalf("preferredCol = %d, want %d", m.preferredCol, m.cursor.col)
+			}
+		})
+	}
+}
+
+func TestProsePaste_AllPathsCleanTextFiles(t *testing.T) {
+	for _, p := range pastePaths {
+		t.Run(p.name, func(t *testing.T) {
+			m := newPasteTestModel(t, "notes.txt", "", true)
+			m = p.paste(m, "one\ntwo")
+			if got := m.buf.String(); got != "one two" {
+				t.Fatalf("buffer = %q, want %q", got, "one two")
+			}
+		})
+	}
+}
+
+func TestProsePaste_CodeFilesStayRaw(t *testing.T) {
+	for _, p := range pastePaths {
+		t.Run(p.name, func(t *testing.T) {
+			m := newPasteTestModel(t, "main.go", "", true)
+			m = p.paste(m, "a\u00a0b\nc\r\nd")
+			if got := m.buf.String(); got != "a\u00a0b\nc\nd" {
+				t.Fatalf("buffer = %q, want raw paste %q", got, "a\u00a0b\nc\nd")
+			}
+		})
+	}
+}
+
+func TestProsePaste_DisabledStaysRaw(t *testing.T) {
+	for _, p := range pastePaths {
+		t.Run(p.name, func(t *testing.T) {
+			m := newPasteTestModel(t, "post.md", "", false)
+			m = p.paste(m, prosePasteInput)
+			if got := m.buf.String(); got != prosePasteInput {
+				t.Fatalf("buffer = %q, want raw paste %q", got, prosePasteInput)
+			}
+		})
+	}
+}
+
+func TestProsePaste_ReplacesSelectionAsOneUndoStep(t *testing.T) {
+	for _, p := range pastePaths {
+		t.Run(p.name, func(t *testing.T) {
+			const original = "keep SELECTED keep"
+			m := newPasteTestModel(t, "post.md", original, true)
+			anchor := cursorPos{line: 0, col: 5}
+			m.selectionAnchor = &anchor
+			m.cursor = cursorPos{line: 0, col: 13}
+
+			m = p.paste(m, "new\ntext")
+			if got := m.buf.String(); got != "keep new text keep" {
+				t.Fatalf("buffer = %q, want %q", got, "keep new text keep")
+			}
+			if m.selectionAnchor != nil {
+				t.Fatal("expected selection cleared after paste")
+			}
+
+			m.buf.Undo()
+			if got := m.buf.String(); got != original {
+				t.Fatalf("after one undo buffer = %q, want %q", got, original)
+			}
+		})
+	}
+}
+
+func TestProsePaste_CRLFFileKeepsCRLF(t *testing.T) {
+	for _, p := range pastePaths {
+		t.Run(p.name, func(t *testing.T) {
+			m := newPasteTestModel(t, "post.md", "x\r\ny\r\n", true)
+			m = p.paste(m, "a\nb\n\n\nc")
+			want := "a b\r\n\r\ncx\r\ny\r\n"
+			if got := m.buf.String(); got != want {
+				t.Fatalf("buffer = %q, want %q", got, want)
+			}
+			if m.cursor.line != 2 || m.cursor.col != 1 {
+				t.Fatalf("cursor = %+v, want {line:2 col:1}", m.cursor)
+			}
+		})
+	}
+}
+
+func TestProsePaste_OnlyInvisibleCharsIsNoop(t *testing.T) {
+	for _, p := range pastePaths {
+		t.Run(p.name, func(t *testing.T) {
+			m := newPasteTestModel(t, "post.md", "hello", true)
+			anchor := cursorPos{line: 0, col: 0}
+			m.selectionAnchor = &anchor
+			m.cursor = cursorPos{line: 0, col: 5}
+			m = p.paste(m, "\u200b\ufeff")
+			if got := m.buf.String(); got != "hello" {
+				t.Fatalf("buffer = %q, want unchanged %q", got, "hello")
+			}
+			if m.selectionAnchor == nil {
+				t.Fatal("expected selection kept when nothing is pasted")
+			}
+		})
+	}
+}
+
+func TestPasteClean_CleansProseEvenWhenToggleOff(t *testing.T) {
+	m := newPasteTestModel(t, "post.md", "", false)
+	m.bufferID = 7
+	clipboard.Copy(prosePasteInput)
+	m, cmd := m.PasteClean()
+	if got := m.buf.String(); got != prosePasteWant {
+		t.Fatalf("buffer = %q, want %q", got, prosePasteWant)
+	}
+	if cmd == nil {
+		t.Fatal("expected a BufferModifiedMsg cmd")
+	}
+	m.buf.Undo()
+	if got := m.buf.String(); got != "" {
+		t.Fatalf("after one undo buffer = %q, want empty", got)
+	}
+}
+
+func TestPasteClean_CodeFileStaysRaw(t *testing.T) {
+	m := newPasteTestModel(t, "main.go", "", false)
+	clipboard.Copy("a\nb")
+	m, _ = m.PasteClean()
+	if got := m.buf.String(); got != "a\nb" {
+		t.Fatalf("buffer = %q, want raw %q", got, "a\nb")
+	}
+}
+
+func TestPasteRaw_SkipsCleanupWhenToggleOn(t *testing.T) {
+	m := newPasteTestModel(t, "post.md", "", true)
+	clipboard.Copy("a\r\nb")
+	m, _ = m.PasteRaw()
+	if got := m.buf.String(); got != "a\nb" {
+		t.Fatalf("buffer = %q, want raw %q", got, "a\nb")
+	}
+	if m.cursor.line != 1 || m.cursor.col != 1 {
+		t.Fatalf("cursor = %+v, want {line:1 col:1}", m.cursor)
+	}
+}
+
+func TestProsePaste_InsideFencedCodeStaysRaw(t *testing.T) {
+	for _, p := range pastePaths {
+		t.Run(p.name, func(t *testing.T) {
+			m := newPasteTestModel(t, "README.md", "intro\n```go\n\n```\n", true)
+			m.cursor = cursorPos{line: 2, col: 0}
+			m = p.paste(m, "package main\nfunc main() {}")
+			want := "intro\n```go\npackage main\nfunc main() {}\n```\n"
+			if got := m.buf.String(); got != want {
+				t.Fatalf("buffer = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestProsePaste_AfterClosedFenceCleans(t *testing.T) {
+	m := newPasteTestModel(t, "README.md", "```\ncode\n```\n", true)
+	m.cursor = cursorPos{line: 3, col: 0}
+	out, _ := m.Update(tea.PasteMsg{Content: "a\nb"})
+	m = out.(Model)
+	if got := m.buf.String(); got != "```\ncode\n```\na b" {
+		t.Fatalf("buffer = %q, want %q", got, "```\ncode\n```\na b")
+	}
+}

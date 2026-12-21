@@ -36,6 +36,13 @@ type EditorConfig struct {
 	// content when scrolled to the bottom of a file, so the last line is not
 	// glued to the bottom edge of the editor. Set to 0 to disable.
 	BottomPadding int `json:"bottom_padding"`
+	// CleanPaste tidies text pasted into Markdown and plain-text files:
+	// hard-wrapped paragraph lines are rejoined, non-breaking spaces become
+	// spaces, zero-width characters and soft hyphens are dropped, trailing
+	// whitespace is trimmed and runs of blank lines collapse to one. Code
+	// files always get the raw paste. The "Paste and Clean" and "Paste Raw"
+	// palette commands work regardless of this setting.
+	CleanPaste bool `json:"clean_paste"`
 }
 
 type SidebarConfig struct {

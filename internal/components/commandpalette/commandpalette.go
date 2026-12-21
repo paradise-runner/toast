@@ -117,6 +117,8 @@ func DefaultCommands() []Command {
 
 		{ID: config.ActionUndo, Label: "Undo", Category: "Edit", Description: "Undo the last edit"},
 		{ID: config.ActionRedo, Label: "Redo", Category: "Edit", Description: "Redo the last undone edit"},
+		{ID: config.ActionPasteClean, Label: "Paste and Clean", Category: "Edit", Description: "Paste into Markdown or text, rejoining wrapped lines and dropping invisible characters"},
+		{ID: config.ActionPasteRaw, Label: "Paste Raw", Category: "Edit", Description: "Paste the clipboard exactly as copied, without the prose cleanup"},
 		{ID: config.ActionToggleFold, Label: "Toggle Fold", Category: "Edit", Description: "Fold or unfold the block under the cursor"},
 		{ID: config.ActionFoldAll, Label: "Fold All", Category: "Edit", Description: "Collapse every top-level block or heading"},
 		{ID: config.ActionUnfoldAll, Label: "Unfold All", Category: "Edit", Description: "Expand every folded block"},

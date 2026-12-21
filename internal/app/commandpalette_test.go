@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/paradise-runner/toast/internal/clipboard"
 	"github.com/paradise-runner/toast/internal/config"
 	"github.com/paradise-runner/toast/internal/messages"
 )
@@ -167,5 +168,79 @@ func TestCommandPalette_UndoRedoDispatch(t *testing.T) {
 	content = m.editor.Content()
 	if !strings.Contains(content, "!") {
 		t.Fatalf("expected redo to restore typed text, got %q", content)
+	}
+}
+
+// stubClipboard makes clipboard.Paste return text without touching the
+// developer's real system clipboard.
+func stubClipboard(t *testing.T, text string) {
+	t.Helper()
+	clipboard.SetPasteFunc(func() (string, bool) { return text, true })
+	t.Cleanup(func() { clipboard.SetPasteFunc(nil) })
+}
+
+func TestCommandPalette_PasteAndCleanDispatch(t *testing.T) {
+	dir := t.TempDir()
+	filePath := filepath.Join(dir, "post.md")
+	if err := os.WriteFile(filePath, []byte(""), 0644); err != nil {
+		t.Fatal(err)
+	}
+	m := newTestApp(t, dir)
+	openFile(t, m, filePath)
+	stubClipboard(t, "hard\nwrapped\u00a0line")
+
+	_ = m.handleKey(paletteOpenKey())
+	_, cmd := m.Update(messages.CommandPaletteSelectMsg{
+		ActionID: config.ActionPasteClean, Label: "Paste and Clean",
+	})
+	if cmd == nil {
+		t.Fatal("expected a cmd from paste and clean dispatch")
+	}
+	if got := m.editor.Content(); got != "hard wrapped line" {
+		t.Fatalf("content = %q, want %q", got, "hard wrapped line")
+	}
+}
+
+func TestCommandPalette_PasteRawDispatch(t *testing.T) {
+	dir := t.TempDir()
+	filePath := filepath.Join(dir, "post.md")
+	if err := os.WriteFile(filePath, []byte(""), 0644); err != nil {
+		t.Fatal(err)
+	}
+	m := newTestApp(t, dir)
+	m.cfg.Editor.CleanPaste = true
+	_, _ = m.Update(messages.SettingsChangedMsg{Config: m.cfg})
+	openFile(t, m, filePath)
+	stubClipboard(t, "hard\nwrapped")
+
+	_ = m.handleKey(paletteOpenKey())
+	_, _ = m.Update(messages.CommandPaletteSelectMsg{
+		ActionID: config.ActionPasteRaw, Label: "Paste Raw",
+	})
+	if got := m.editor.Content(); got != "hard\nwrapped" {
+		t.Fatalf("content = %q, want raw %q", got, "hard\nwrapped")
+	}
+
+	// The toggle did reach the editor: a plain Ctrl+V now cleans.
+	_ = m.handleKey(tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl})
+	if got := m.editor.Content(); got != "hard\nwrappedhard wrapped" {
+		t.Fatalf("content after ctrl+v = %q, want %q", got, "hard\nwrappedhard wrapped")
+	}
+}
+
+func TestPasteCleanKeybinding_WhenUserBindsIt(t *testing.T) {
+	dir := t.TempDir()
+	filePath := filepath.Join(dir, "post.md")
+	if err := os.WriteFile(filePath, []byte(""), 0644); err != nil {
+		t.Fatal(err)
+	}
+	m := newTestApp(t, dir)
+	m.cfg.Keybindings[config.ActionPasteClean] = []string{"ctrl+alt+v"}
+	openFile(t, m, filePath)
+	stubClipboard(t, "a\nb")
+
+	_ = m.handleKey(tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl | tea.ModAlt})
+	if got := m.editor.Content(); got != "a b" {
+		t.Fatalf("content = %q, want %q", got, "a b")
 	}
 }

@@ -155,7 +155,8 @@ Toast reads `~/.config/toast/config.json` on startup. Missing keys fall back to 
     "insert_final_newline_on_save": true,
     "auto_save": "auto",
     "auto_save_delay_ms": 300,
-    "bottom_padding": 3
+    "bottom_padding": 3,
+    "clean_paste": false
   },
   "sidebar": {
     "visible": true,
@@ -177,6 +178,32 @@ Toast reads `~/.config/toast/config.json` on startup. Missing keys fall back to 
 `auto_save` selects the save mode: `"auto"` (default) writes dirty buffers to
 disk after `auto_save_delay_ms` milliseconds of inactivity, while `"manual"`
 requires an explicit save (`ctrl+s` / `super+s`).
+
+### Pasting prose
+
+Text copied from web pages, PDFs, Google Docs or email often arrives
+hard-wrapped every ~80 columns and full of invisible characters. In Markdown
+and plain-text files (`.md`, `.markdown`, `.mdown`, `.mdx`, `.txt`, `.text`)
+the **Paste and Clean** palette command pastes the clipboard after:
+
+- turning no-break spaces (U+00A0) into spaces and dropping zero-width spaces,
+  word joiners, byte order marks and soft hyphens (zero-width joiners stay, so
+  emoji sequences survive);
+- rejoining the hard-wrapped lines of a paragraph into one line, while list
+  items, headings, blockquotes, indented lines, tables, rules and fenced code
+  keep their line breaks;
+- trimming trailing whitespace and collapsing runs of blank lines to one
+  (blank lines inside fenced code are left alone).
+
+Smart quotes are kept as they are. In a CRLF file the cleaned text is inserted
+with CRLF line endings. The paste is one undo step.
+
+Set `editor.clean_paste` to `true` (or toggle **Clean Prose Paste** in the
+settings dialog) to make bracketed paste, `Ctrl+V` and `Cmd+V` clean prose
+files by default; **Paste Raw** then pastes the clipboard unchanged. Code
+files, and pastes with the cursor inside a fenced code block, always get the
+raw paste. Neither command has a default key; bind `paste_clean` or
+`paste_raw` under `keybindings` if you want one.
 
 ### Sessions
 
@@ -222,7 +249,7 @@ All default keybindings can be overridden with the `keybindings` object. Each ac
 }
 ```
 
-Available actions: `quit`, `toggle_sidebar`, `save`, `new_file`, `close_tab`, `undo`, `redo`, `next_tab`, `prev_tab`, `search`, `find_replace`, `quick_open`, `command_palette`, `theme_picker`, `go_to_line`, `go_to_definition`, `toggle_focus`, `markdown_preview`, `show_hover`, `trigger_completion`, `toggle_fold`, `fold_all`, `unfold_all`.
+Available actions: `quit`, `toggle_sidebar`, `save`, `new_file`, `close_tab`, `undo`, `redo`, `next_tab`, `prev_tab`, `search`, `find_replace`, `quick_open`, `command_palette`, `theme_picker`, `go_to_line`, `go_to_definition`, `toggle_focus`, `markdown_preview`, `show_hover`, `trigger_completion`, `toggle_fold`, `fold_all`, `unfold_all`, `paste_clean`, `paste_raw`.
 
 Omit `lsp` to use Toast's managed defaults for Go, Rust, Python, JavaScript, TypeScript, and Markdown; set `"lsp": {}` to disable all language servers. 
 
