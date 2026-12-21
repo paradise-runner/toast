@@ -1,5 +1,17 @@
 # Release Notes
 
+## [0.17.0](https://github.com/paradise-runner/toast/compare/v0.16.0...v0.17.0) (2026-12-21)
+
+
+### Features
+
+* **editor:** continue Markdown lists and blockquotes on Enter ([#131](https://github.com/paradise-runner/toast/issues/131)) ([5d46cdf](https://github.com/paradise-runner/toast/commit/5d46cdfd6bdfc557271064eb65dec924d2143124))
+
+
+### Fixes
+
+* **ci:** stop shipping the experimental macOS app bundle ([caa3a61](https://github.com/paradise-runner/toast/commit/caa3a61fa45fa6a2116847b8b2943216e524a1f7))
+
 ## [0.16.0](https://github.com/paradise-runner/toast/compare/v0.15.2...v0.16.0) (2026-12-14)
 
 

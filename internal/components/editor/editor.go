@@ -1632,8 +1632,13 @@ func (m *Model) insertRunes(runes []rune) {
 	m.preferredCol = m.cursor.col
 }
 
-// insertNewline inserts a newline and auto-indents based on the current line's leading whitespace.
+// insertNewline inserts a newline and auto-indents based on the current line's
+// leading whitespace. In prose files it continues Markdown lists and
+// blockquotes instead (see insertListNewline).
 func (m *Model) insertNewline() {
+	if m.cfg.Editor.AutoIndent && m.insertListNewline() {
+		return
+	}
 	line := m.buf.LineAt(m.cursor.line)
 	indent := ""
 	if m.cfg.Editor.AutoIndent {
