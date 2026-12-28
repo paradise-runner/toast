@@ -26,6 +26,7 @@ const (
 	ActionCommandPalette    = "command_palette"
 	ActionThemePicker       = "theme_picker"
 	ActionGoToLine          = "go_to_line"
+	ActionGoToHeading       = "go_to_heading"
 	ActionGoToDefinition    = "go_to_definition"
 	ActionToggleFocus       = "toggle_focus"
 	ActionMarkdownPreview   = "markdown_preview"

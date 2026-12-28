@@ -44,6 +44,7 @@ brew install paradise-runner/tap/toast
 - **Project-wide search** powered by `rg` (ripgrep), bundled into `make build`
 - **In-file find/replace** with next/previous navigation, match-case, and whole-word options
 - **Line folding** — click the `▾` caret in the gutter (or press `Ctrl+Shift+[`) to collapse an indentation block or Markdown heading; the gutter shows the hidden line count, and `Fold All` collapses every top-level block
+- **Go to heading** — jump to any heading of a Markdown file from the command palette; type to filter the outline
 - **Command palette** — `Ctrl+Shift+P` fuzzy search over every action, with keybinding hints, live toggle state, MRU ordering, and a status-bar confirmation flash
 - **Markdown preview** for `.md`, `.markdown`, and `.mdx` files
 - **Theme system** — 30+ built-in themes (Catppuccin, Tokyo Night, GitHub, Dracula, Nord, Kanagawa, Nightfox, macOS Classic, plus Toast's own dark and light), a `system` theme derived from your terminal colours at runtime, and importers for VSCode and Zed themes
@@ -222,7 +223,7 @@ All default keybindings can be overridden with the `keybindings` object. Each ac
 }
 ```
 
-Available actions: `quit`, `toggle_sidebar`, `save`, `new_file`, `close_tab`, `undo`, `redo`, `next_tab`, `prev_tab`, `search`, `find_replace`, `quick_open`, `command_palette`, `theme_picker`, `go_to_line`, `go_to_definition`, `toggle_focus`, `markdown_preview`, `show_hover`, `trigger_completion`, `toggle_fold`, `fold_all`, `unfold_all`.
+Available actions: `quit`, `toggle_sidebar`, `save`, `new_file`, `close_tab`, `undo`, `redo`, `next_tab`, `prev_tab`, `search`, `find_replace`, `quick_open`, `command_palette`, `theme_picker`, `go_to_line`, `go_to_heading`, `go_to_definition`, `toggle_focus`, `markdown_preview`, `show_hover`, `trigger_completion`, `toggle_fold`, `fold_all`, `unfold_all`.
 
 Omit `lsp` to use Toast's managed defaults for Go, Rust, Python, JavaScript, TypeScript, and Markdown; set `"lsp": {}` to disable all language servers. 
 

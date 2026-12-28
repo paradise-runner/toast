@@ -20,6 +20,7 @@ import (
 	"github.com/paradise-runner/toast/internal/components/filetree"
 	"github.com/paradise-runner/toast/internal/components/findreplace"
 	"github.com/paradise-runner/toast/internal/components/gotoline"
+	"github.com/paradise-runner/toast/internal/components/headingpicker"
 	"github.com/paradise-runner/toast/internal/components/lspinstall"
 	"github.com/paradise-runner/toast/internal/components/preview"
 	"github.com/paradise-runner/toast/internal/components/quickopen"
@@ -94,6 +95,8 @@ type Model struct {
 
 	goToLineOpen bool
 	goToLine     gotoline.Model
+
+	headingPicker headingpicker.Model
 
 	findReplaceOpen bool
 	findReplace     findreplace.Model
@@ -229,6 +232,7 @@ func New(cfg config.Config, themeDir, rootDir, initialFile string) (*Model, erro
 		configPath:      configPath,
 		themePicker:     themepicker.New(tm, themeDir, cfg.Theme),
 		goToLine:        gotoline.NewWithTheme(tm),
+		headingPicker:   headingpicker.New(tm),
 		findReplace:     findreplace.New(tm),
 		quickOpen:       quickopen.New(tm, rootDir, cfg.IgnoredPatterns),
 		commandPalette:  commandpalette.New(tm, cfg.Keybindings),
@@ -419,7 +423,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case tea.PasteMsg:
-		if m.findReplaceOpen {
+		if m.headingPicker.IsOpen() {
+			m.headingPicker, _ = m.headingPicker.Update(msg)
+		} else if m.findReplaceOpen {
 			updated, cmd := m.findReplace.Update(msg)
 			m.findReplace = updated
 			if !m.findReplace.IsOpen() {
@@ -941,6 +947,16 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmds = append(cmds, cmd)
 		}
 
+	case messages.HeadingSelectedMsg:
+		// The preview covers the editor, so the jump would not be visible.
+		if m.previewOpen {
+			m.togglePreview()
+		}
+		m.setFocus(FocusEditor)
+		if cmd := m.updateEditor(messages.GoToLineMsg{Line: msg.Line}); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+
 	case messages.ThemePickerClosedMsg:
 		m.themePickerOpen = false
 		_ = m.theme.Reload(msg.ThemeName, m.themeDir)
@@ -1054,6 +1070,16 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return cmd
 	}
 
+	if m.headingPicker.IsOpen() {
+		if m.isEscape(msg) {
+			m.headingPicker = m.headingPicker.Close()
+			return nil
+		}
+		updated, cmd := m.headingPicker.Update(msg)
+		m.headingPicker = updated
+		return cmd
+	}
+
 	if m.quickOpenOpen {
 		// Forward keypresses to the quick open overlay.
 		if m.isEscape(msg) {
@@ -1138,6 +1164,9 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 
 	case m.isGoToLine(msg):
 		return m.runAction(config.ActionGoToLine)
+
+	case m.isGoToHeading(msg):
+		return m.runAction(config.ActionGoToHeading)
 
 	case m.isQuickOpen(msg):
 		return m.runAction(config.ActionQuickOpen)
@@ -1230,6 +1259,10 @@ func (m *Model) runAction(action string) tea.Cmd {
 	case config.ActionGoToLine:
 		m.goToLine = m.goToLine.Open(m.editor.LineCount())
 		m.goToLineOpen = true
+		return nil
+
+	case config.ActionGoToHeading:
+		m.headingPicker = m.headingPicker.Open(m.editor.Headings(), m.editor.CursorLine())
 		return nil
 
 	case config.ActionQuickOpen:
@@ -1548,6 +1581,12 @@ func (m *Model) handleMouseClick(msg tea.MouseClickMsg) tea.Cmd {
 		if bx, by, bw, bh := m.workspaceButtonRect(); msg.X >= bx && msg.X < bx+bw && msg.Y >= by && msg.Y < by+bh {
 			return requestWorkspacePickerCmd()
 		}
+		return nil
+	}
+	if m.headingPicker.IsOpen() {
+		// A click dismisses the picker and goes no further: on a tab it would
+		// switch files while the picker still lists the old one's headings.
+		m.headingPicker = m.headingPicker.Close()
 		return nil
 	}
 	if m.lspInstall.Visible() {
@@ -2898,6 +2937,9 @@ func (m *Model) View() tea.View {
 	if m.goToLineOpen {
 		overlayStr := m.goToLine.Render()
 		v.Content = overlayCenter(v.Content, overlayStr, m.width, m.height)
+	}
+	if m.headingPicker.IsOpen() {
+		v.Content = overlayCenter(v.Content, m.headingPicker.Render(), m.width, m.height)
 	}
 	if m.quickOpenOpen {
 		overlayStr := m.quickOpen.Render()

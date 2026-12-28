@@ -45,9 +45,9 @@ func TestDefaultCommands_WellFormed(t *testing.T) {
 			t.Fatalf("duplicate command ID %q", c.ID)
 		}
 		seen[c.ID] = true
-		// Theme Picker is a palette-only action (no default keybinding); every
-		// other command must exist in the default keybinding map.
-		if _, ok := config.DefaultKeybindings()[c.ID]; !ok && c.ID != config.ActionThemePicker {
+		// Theme Picker and Go to Heading are palette-only actions (no default
+		// keybinding); every other command must exist in the default keybinding map.
+		if _, ok := config.DefaultKeybindings()[c.ID]; !ok && c.ID != config.ActionThemePicker && c.ID != config.ActionGoToHeading {
 			t.Errorf("command %q (%s) is missing a default keybinding and is not palette-only", c.Label, c.ID)
 		}
 	}

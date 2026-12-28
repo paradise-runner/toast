@@ -135,29 +135,11 @@ func computeIndentRegions(lines []string, tabWidth int) []foldRegion {
 // blocks are skipped so `# comment` inside a fence is not treated as a heading.
 func computeHeadingRegions(lines []string) []foldRegion {
 	n := len(lines)
-	levels := make([]int, n)
+	levels := headingLevels(lines)
 	minLevel := 0
-	fenced := false
-	fence := ""
-
-	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if fenced {
-			if strings.HasPrefix(trimmed, fence) {
-				fenced = false
-			}
-			continue
-		}
-		if mark, ok := markdownFence(trimmed); ok {
-			fenced = true
-			fence = mark
-			continue
-		}
-		if level := markdownHeadingLevel(line); level > 0 {
-			levels[i] = level
-			if minLevel == 0 || level < minLevel {
-				minLevel = level
-			}
+	for _, level := range levels {
+		if level > 0 && (minLevel == 0 || level < minLevel) {
+			minLevel = level
 		}
 	}
 
