@@ -1,5 +1,12 @@
 # Release Notes
 
+## [0.18.0](https://github.com/paradise-runner/toast/compare/v0.17.0...v0.18.0) (2027-01-02)
+
+
+### Features
+
+* **editor:** jump to a Markdown heading from the command palette ([#135](https://github.com/paradise-runner/toast/issues/135)) ([d85bb12](https://github.com/paradise-runner/toast/commit/d85bb12bcf992db54bf589409ff55659a0409f52))
+
 ## [0.17.0](https://github.com/paradise-runner/toast/compare/v0.16.0...v0.17.0) (2026-12-21)
 
 
