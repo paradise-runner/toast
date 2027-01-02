@@ -110,6 +110,7 @@ func DefaultCommands() []Command {
 		{ID: config.ActionCloseTab, Label: "Close Tab", Category: "File", Description: "Close the active tab"},
 
 		{ID: config.ActionGoToLine, Label: "Go to Line", Category: "Navigation", Description: "Jump to a line number in the active buffer"},
+		{ID: config.ActionGoToHeading, Label: "Go to Heading", Category: "Navigation", Description: "Jump to a heading in the active Markdown file"},
 		{ID: config.ActionGoToDefinition, Label: "Go to Definition", Category: "Navigation", Description: "Jump to the symbol under the cursor"},
 		{ID: config.ActionNextTab, Label: "Next Tab", Category: "Navigation", Description: "Switch to the next open tab"},
 		{ID: config.ActionPrevTab, Label: "Previous Tab", Category: "Navigation", Description: "Switch to the previous open tab"},

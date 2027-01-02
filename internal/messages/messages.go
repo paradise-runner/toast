@@ -392,6 +392,17 @@ type GoToLineMsg struct{ Line int }
 // GoToLineCancelMsg - emitted when the go-to-line overlay is dismissed without jumping.
 type GoToLineCancelMsg struct{}
 
+// Heading is a heading of a Markdown file. Line is zero-based.
+type Heading struct {
+	Line  int
+	Level int
+	Text  string
+}
+
+// HeadingSelectedMsg - emitted by the heading picker to jump to a heading.
+// Line is zero-based.
+type HeadingSelectedMsg struct{ Line int }
+
 // QuitRequestMsg - emitted when the user requests to quit (e.g. exit button click).
 // The app layer intercepts this and checks for unsaved changes.
 type QuitRequestMsg struct{}
